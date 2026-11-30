@@ -275,15 +275,53 @@ class MaxBotService : Service() {
     private suspend fun sendToDeliveryAndGetQRCodes() {
         try {
             val supplyChecker = WbSupplyChecker(applicationContext)
-            val activeSupply = supplyChecker.getLastActiveSupply() ?: return
+            val activeSupply = supplyChecker.getLastActiveSupply()
+            val sChat = preferencesManager.getMaxSupplyChatId().ifBlank { preferencesManager.getMaxOrdersChatId() }
+            val sThread = preferencesManager.getMaxSupplyThreadId()
+
+            if (activeSupply == null) {
+                if (sChat.isNotBlank()) {
+                    sendMaxMessage(sChat, "❌ Активной поставки для обработки не найдено!", sThread)
+                }
+                return
+            }
+
+            val cargoSpaces = preferencesManager.getNumberCargoSpaces()
+            if (cargoSpaces <= 0) {
+                if (sChat.isNotBlank()) {
+                    sendMaxMessage(
+                        sChat,
+                        "⚠️ *Формирование поставки заблокировано!*\nКоличество коробок (грузомест) должно быть больше 0. Сейчас установлено: *$cargoSpaces*.",
+                        sThread
+                    )
+                }
+                return
+            }
 
             val delivery = WBDeliveryAndQRCodes(applicationContext)
-            delivery.addCargoLocations(activeSupply)
+            val addCargoResult = delivery.addCargoLocations(activeSupply)
+            if (!addCargoResult.success) {
+                if (sChat.isNotBlank()) {
+                    sendMaxMessage(
+                        sChat,
+                        "⚠️ Не удалось добавить грузоместа для поставки `$activeSupply`.\n*Причина от WB:* ${addCargoResult.errorMessage}",
+                        sThread
+                    )
+                }
+            }
 
             val qrResult = delivery.getQRCodesSuppliesWithDetails(activeSupply)
             if (qrResult.files.isNotEmpty()) {
                 qrResult.files.forEachIndexed { idx, file ->
                     sendMaxDocumentToAllChats(file, "📷 QR-стикер коробки ${idx + 1} поставки `$activeSupply`")
+                }
+            } else {
+                if (sChat.isNotBlank()) {
+                    sendMaxMessage(
+                        sChat,
+                        "⚠️ Не удалось получить QR-код поставки `$activeSupply`.\n*Причина от WB:* ${qrResult.errorMessage ?: "Неизвестная ошибка"}",
+                        sThread
+                    )
                 }
             }
 
@@ -306,16 +344,33 @@ class MaxBotService : Service() {
 
     private suspend fun deliverActiveSupply(chatId: String, threadId: Int) {
         val supplyChecker = WbSupplyChecker(applicationContext)
-        val activeSupply = supplyChecker.getLastActiveSupply() ?: return
+        val activeSupply = supplyChecker.getLastActiveSupply()
 
+        if (activeSupply == null) {
+            sendMaxMessage(chatId, "❌ *Активной поставки для перевода в доставку не найдено!*", threadId)
+            return
+        }
+
+        /**
+         * Переводит активную поставку в статус 'В доставке' в WB API
+         */
         val cargoSpaces = preferencesManager.getNumberCargoSpaces()
+        if (cargoSpaces <= 0) {
+            sendMaxMessage(
+                chatId,
+                "⚠️ *Передача в доставку заблокирована!*\nКоличество коробок (грузомест) должно быть больше 0. Сейчас установлено: *$cargoSpaces*.\n\nСначала укажите количество коробок.",
+                threadId
+            )
+            return
+        }
+
         val delivery = WBDeliveryAndQRCodes(applicationContext)
         val result = delivery.sendToDeliveryWithDetails(activeSupply, cargoSpaces)
 
         val text = if (result.success) {
-            "✅ Поставка `$activeSupply` переведена в статус 'В доставке' в MAX!"
+            "✅ Поставка `$activeSupply` успешно переведена в статус 'В доставке' в MAX! (Коробок: $cargoSpaces)"
         } else {
-            "❌ Ошибка перевода в доставку: ${result.errorMessage}"
+            "❌ Не удалось перевести поставку `$activeSupply` в статус 'В доставке'.\n*Причина от WB:* ${result.errorMessage ?: "Неизвестная ошибка WB API"}"
         }
         sendMaxMessage(chatId, text, threadId)
     }

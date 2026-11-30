@@ -445,17 +445,32 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     }
 
     /**
+     * Получить количество реально зарегистрированных грузомест (trbx) на сервере WB
+     */
+    suspend fun getTrbxCountForSupply(supplyId: String): Int = withContext(Dispatchers.IO) {
+        val trbxIds = getTrbxIdsForSupply(supplyId)
+        trbxIds?.size ?: 0
+    }
+
+    /**
      * Передать поставку в доставку с детализацией ошибки от WB API
      */
     suspend fun sendToDeliveryWithDetails(supplyId: String, cargoSpacesCount: Int = prefs.getNumberCargoSpaces()): DeliveryResult = withContext(Dispatchers.IO) {
-        if (cargoSpacesCount <= 0) {
-            return@withContext DeliveryResult(false, "Количество грузомест ($cargoSpacesCount) должно быть больше 0")
+        val actualTrbxCount = getTrbxCountForSupply(supplyId)
+        if (actualTrbxCount <= 0) {
+            Log.e(TAG, "❌ Передача в доставку заблокирована: у поставки $supplyId на сервере WB 0 грузомест!")
+            return@withContext DeliveryResult(
+                false,
+                "У поставки $supplyId на сервере Wildberries зарегистрировано 0 грузомест (коробок). Сначала вызовите 'поставка' или '📦 Сформировать поставку' и укажите количество коробок."
+            )
         }
+
+        val effectiveCount = if (cargoSpacesCount > 0) cargoSpacesCount else actualTrbxCount
         val token = prefs.getWbApiToken()
         if (token.isBlank()) return@withContext DeliveryResult(false, "WB API токен не настроен")
 
         val url = "${prefs.getWbSuppliesUrl()}/$supplyId/deliver"
-        val jsonBody = gson.toJson(mapOf("cargoSpacesCount" to cargoSpacesCount))
+        val jsonBody = gson.toJson(mapOf("cargoSpacesCount" to effectiveCount))
         val body = jsonBody.toRequestBody(mediaType)
 
         val request = Request.Builder()
