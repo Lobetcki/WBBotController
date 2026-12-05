@@ -294,7 +294,7 @@ class PreferencesManager(context: Context) {
     fun getCheckIntervalMinutes(): Int = prefs.getInt("check_interval_minutes", 15)
     fun setCheckIntervalMinutes(minutes: Int) = prefs.edit().putInt("check_interval_minutes", minutes).apply()
 
-    fun getNumberCargoSpaces(): Int = prefs.getInt("number_cargo_spaces", 1)
+    fun getNumberCargoSpaces(): Int = prefs.getInt("number_cargo_spaces", 0)
     fun setNumberCargoSpaces(numberCargoSpaces: Int) = prefs.edit().putInt("number_cargo_spaces", numberCargoSpaces).apply()
 
     fun getLimitForSelectionList(): Int = prefs.getInt("limit_for_selection_list", 1000)
