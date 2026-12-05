@@ -791,7 +791,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
 //        sendMessage(chatId, "🚚 Передаю поставку `$activeSupply` в статус 'В доставке' (коробок: $cargoSpaces)...", threadId)
         val delivery = WBDeliveryAndQRCodes(applicationContext)
-        val result = delivery.sendToDeliveryWithDetails(activeSupply, cargoSpaces)
+        val result = delivery.sendToDeliveryWithDetails(activeSupply)
 
         // Ответ от WB отправляем во ВСЕ чаты поставок, чтобы все видели результат
         if (result.success) {
@@ -1013,7 +1013,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 sendSupplyMessageToAllChats("⚠️ Не удалось добавить грузоместа для поставки `$currentSupplyId`.\n*Причина от WB:* `$reason`")
             }
 
-            // 4. Получаем и отправляем QR-код самой поставки (на коробку/паллету)
+            // 2. Получаем и отправляем QR-код самой поставки (на коробку/паллету)
             val qrResult = delivery.getQRCodesSuppliesWithDetails(currentSupplyId!!)
             val qrCodeFiles = qrResult.files
             if (qrCodeFiles.isNotEmpty()) {
@@ -1034,7 +1034,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 sendSupplyMessageToAllChats("⚠️ Не удалось получить QR-код поставки `$currentSupplyId`.\n*Причина от WB:* `$reason`")
             }
 
-            // 2. Получаем и отправляем стикеры для заказов в поставке (на товары)
+            // 3. Получаем и отправляем стикеры для заказов в поставке (на товары)
             val stickers = delivery.getStickersForOrders(currentSupplyId!!)
             if (stickers.isNotEmpty()) {
 //                sendSupplyMessageToAllChats("🏷 Получено стикеров для заказов: ${stickers.size}. Объединяю в PDF...")
@@ -1059,7 +1059,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 sendSupplyMessageToAllChats("⚠️ Не найдено стикеров для заказов в поставке `$currentSupplyId`")
             }
 
-            // 3. Генерируем и отправляем Лист подбора (CSV)
+            // 4. Генерируем и отправляем Лист подбора (CSV)
             val excelFile = delivery.generateSelectionSheet(currentSupplyId!!, stickers)
             if (excelFile != null && excelFile.exists()) {
                 sendSupplyDocumentToAllChats(
@@ -1073,7 +1073,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             }
 
             // 5. Передаем поставку в доставку в WB
-//            val deliverySuccess = delivery.sendToDelivery(currentSupplyId!!)
+//            val deliverySuccess = delivery.sendToDeliveryWithDetails(currentSupplyId!!)
 //            if (deliverySuccess) {
 //                sendSupplyMessageToAllChats("✅ Поставка `$currentSupplyId` переведена в статус 'В доставке'")
 //            }

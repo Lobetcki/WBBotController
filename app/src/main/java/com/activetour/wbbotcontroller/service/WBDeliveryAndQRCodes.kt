@@ -247,11 +247,8 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         }
 
         val trbxIds = getTrbxIdsForSupply(supplyId)
-        if (trbxIds == null) {
-            return@withContext QrResult(emptyList(), "Не удалось получить список грузомест (ошибка запроса GET /trbx)")
-        }
-        if (trbxIds.isEmpty()) {
-            return@withContext QrResult(emptyList(), "У поставки $supplyId отсутствуют зарегистрированные грузоместа (trbx). Сначала добавьте грузоместа.")
+        if (trbxIds.isNullOrEmpty()) {
+            return@withContext QrResult(emptyList(), "У поставки $supplyId нет зарегистрированных грузомест. Сначала сформируйте поставку и укажите количество коробок.")
         }
 
         val type = prefs.getTypeFileQRCodes().lowercase()
@@ -445,17 +442,30 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     }
 
     /**
+     * Получить количество реально зарегистрированных грузомест (trbx) на сервере WB
+     */
+    suspend fun getTrbxCountForSupply(supplyId: String): Int = withContext(Dispatchers.IO) {
+        val trbxIds = getTrbxIdsForSupply(supplyId)
+        trbxIds?.size ?: 0
+    }
+
+    /**
      * Передать поставку в доставку с детализацией ошибки от WB API
      */
-    suspend fun sendToDeliveryWithDetails(supplyId: String, cargoSpacesCount: Int = prefs.getNumberCargoSpaces()): DeliveryResult = withContext(Dispatchers.IO) {
-        if (cargoSpacesCount <= 0) {
-            return@withContext DeliveryResult(false, "Количество грузомест ($cargoSpacesCount) должно быть больше 0")
+    suspend fun sendToDeliveryWithDetails(supplyId: String): DeliveryResult = withContext(Dispatchers.IO) {
+        val actualTrbxCount = getTrbxCountForSupply(supplyId)
+        if (actualTrbxCount <= 0) {
+            Log.e(TAG, "❌ Передача в доставку заблокирована: у поставки $supplyId на сервере WB 0 грузомест!")
+            return@withContext DeliveryResult(
+                false,
+                "У поставки $supplyId на сервере Wildberries зарегистрировано 0 грузомест (коробок). Сначала вызовите 'поставка' или '📦 Сформировать поставку' и укажите количество коробок."
+            )
         }
         val token = prefs.getWbApiToken()
         if (token.isBlank()) return@withContext DeliveryResult(false, "WB API токен не настроен")
 
         val url = "${prefs.getWbSuppliesUrl()}/$supplyId/deliver"
-        val jsonBody = gson.toJson(mapOf("cargoSpacesCount" to cargoSpacesCount))
+        val jsonBody = gson.toJson(mapOf("cargoSpacesCount" to actualTrbxCount))
         val body = jsonBody.toRequestBody(mediaType)
 
         val request = Request.Builder()
@@ -467,7 +477,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         return@withContext try {
             val response = client.newCall(request).execute()
             val bodyString = response.body?.string().orEmpty()
-            Log.i(TAG, "📦 Ответ WB на deliver [supplyId=$supplyId]: код=${response.code}, тело=$bodyString")
+            Log.i(TAG, "📦 Ответ WB на deliver [supplyId=$supplyId, cargoSpacesCount=$actualTrbxCount]: код=${response.code}, тело=$bodyString")
             if (response.isSuccessful && (response.code == 200 || response.code == 204)) {
                 DeliveryResult(true, null)
             } else {
