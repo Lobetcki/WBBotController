@@ -130,23 +130,23 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // === 3. КНОПКА НАСТРОЕК MAX БОТА ===
-            Button(
-                onClick = {
-                    val intent = Intent(context, MaxSettingsActivity::class.java)
-                    context.startActivity(intent)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
-            ) {
-                Text(
-                    text = "💬 Настройки MAX Бот",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
+//            Button(
+//                onClick = {
+//                    val intent = Intent(context, MaxSettingsActivity::class.java)
+//                    context.startActivity(intent)
+//                },
+//                modifier = Modifier
+//                    .fillMaxWidth()
+//                    .height(60.dp),
+//                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+//            ) {
+//                Text(
+//                    text = "💬 Настройки MAX Бот",
+//                    style = MaterialTheme.typography.titleMedium
+//                )
+//            }
+//
+//            Spacer(modifier = Modifier.height(32.dp))
 
             Card(
                 modifier = Modifier.fillMaxWidth(),

@@ -458,7 +458,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
             Log.e(TAG, "❌ Передача в доставку заблокирована: у поставки $supplyId на сервере WB 0 грузомест!")
             return@withContext DeliveryResult(
                 false,
-                "У поставки $supplyId на сервере Wildberries зарегистрировано 0 грузомест (коробок). Сначала вызовите 'поставка' или '📦 Сформировать поставку' и укажите количество коробок."
+                "На Wildberries 0 грузомест (коробок). Вызовите '📦 Сформировать поставку' и укажите количество коробок."
             )
         }
         val token = prefs.getWbApiToken()
@@ -490,9 +490,9 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         }
     }
 
-    suspend fun sendToDelivery(supplyId: String, cargoSpacesCount: Int = prefs.getNumberCargoSpaces()): Boolean {
-        return sendToDeliveryWithDetails(supplyId).success
-    }
+//    suspend fun sendToDelivery(supplyId: String, cargoSpacesCount: Int = prefs.getNumberCargoSpaces()): Boolean {
+//        return sendToDeliveryWithDetails(supplyId).success
+//    }
 
     /**
      * Объединяет все отдельные файлы стикеров в один единый многостраничный PDF-файл

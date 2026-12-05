@@ -365,12 +365,12 @@ class MaxBotService : Service() {
         }
 
         val delivery = WBDeliveryAndQRCodes(applicationContext)
-        val result = delivery.sendToDeliveryWithDetails(activeSupply, cargoSpaces)
+        val result = delivery.sendToDeliveryWithDetails(activeSupply)
 
         val text = if (result.success) {
             "✅ Поставка `$activeSupply` успешно переведена в статус 'В доставке' в MAX! (Коробок: $cargoSpaces)"
         } else {
-            "❌ Не удалось перевести поставку `$activeSupply` в статус 'В доставке'.\n*Причина от WB:* ${result.errorMessage ?: "Неизвестная ошибка WB API"}"
+            "❌ Не удалось перевести поставку `$activeSupply` в статус 'В доставке'.\n${result.errorMessage ?: "Неизвестная ошибка WB API"}"
         }
         sendMaxMessage(chatId, text, threadId)
     }

@@ -797,7 +797,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         if (result.success) {
             sendSupplyMessageToAllChats("✅ Поставка `$activeSupply` успешно переведена в статус 'В доставке'! (Коробок: $cargoSpaces)")
         } else {
-            sendSupplyMessageToAllChats("❌ Не удалось перевести поставку `$activeSupply` в статус 'В доставке'.\n*Причина от WB:* ${result.errorMessage ?: "Неизвестная ошибка WB API"}")
+            sendSupplyMessageToAllChats("❌ Не удалось перевести поставку `$activeSupply` в статус 'В доставке'.\n ${result.errorMessage ?: "Неизвестная ошибка WB API"}")
         }
     }
 
