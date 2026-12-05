@@ -490,6 +490,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         }
     }
 
+    suspend fun sendToDelivery(supplyId: String, cargoSpacesCount: Int = prefs.getNumberCargoSpaces()): Boolean {
+        return sendToDeliveryWithDetails(supplyId).success
+    }
+
     /**
      * Объединяет все отдельные файлы стикеров в один единый многостраничный PDF-файл
      */
