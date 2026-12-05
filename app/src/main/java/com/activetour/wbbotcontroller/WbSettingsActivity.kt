@@ -180,7 +180,7 @@ fun WbSettingsScreen(
             ) {
                 Icon(Icons.Default.Info, contentDescription = null)
                 Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                Text("ℹ️ Как получить токен WB")
+                Text("ℹ️ Как получить базовый токен WB")
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -199,7 +199,7 @@ fun WbSettingsScreen(
                     isModified = true
                 },
                 label = { Text("API Токен WB") },
-                placeholder = { Text("Введите токен из кабинета WB") },
+                placeholder = { Text("Введите базовый токен из кабинета WB") },
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 supportingText = { Text("Обязательное поле для получения заказов и поставок") }
@@ -246,7 +246,7 @@ fun WbSettingsScreen(
     if (showTokenInfoDialog) {
         AlertDialog(
             onDismissRequest = { showTokenInfoDialog = false },
-            title = { Text("ℹ️ Как получить токен Wildberries API") },
+            title = { Text("ℹ️ Как получить базовый токен Wildberries API") },
             text = {
                 Column {
                     Text(
