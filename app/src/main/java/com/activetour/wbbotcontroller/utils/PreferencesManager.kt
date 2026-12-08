@@ -297,6 +297,29 @@ class PreferencesManager(context: Context) {
     fun getNumberCargoSpaces(): Int = prefs.getInt("number_cargo_spaces", 0)
     fun setNumberCargoSpaces(numberCargoSpaces: Int) = prefs.edit().putInt("number_cargo_spaces", numberCargoSpaces).apply()
 
+    // ==================== Supply Numbering ====================
+
+    fun getSupplyNumberIndex(): Int = prefs.getInt("supply_number_index", 1)
+    fun setSupplyNumberIndex(index: Int) = prefs.edit().putInt("supply_number_index", index).apply()
+
+    fun getSupplyNumber(supplyId: String): Int {
+        val key = "supply_num_$supplyId"
+        if (prefs.contains(key)) return prefs.getInt(key, 1)
+
+        val nextIndex = getSupplyNumberIndex()
+        prefs.edit()
+            .putInt(key, nextIndex)
+            .putInt("supply_number_index", nextIndex + 1)
+            .apply()
+        return nextIndex
+    }
+
+    fun resetSupplyNumbersIfAllDelivered(activeSuppliesCount: Int) {
+        if (activeSuppliesCount <= 0) {
+            prefs.edit().putInt("supply_number_index", 1).apply()
+        }
+    }
+
     fun getLimitForSelectionList(): Int = prefs.getInt("limit_for_selection_list", 1000)
     fun setLimitForSelectionList(limit: Int) = prefs.edit().putInt("limit_for_selection_list", limit).apply()
 

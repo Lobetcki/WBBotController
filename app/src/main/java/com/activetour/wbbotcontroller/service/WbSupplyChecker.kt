@@ -96,6 +96,53 @@ class WbSupplyChecker(private val context: Context) {
         return@withContext lastActiveId
     }
 
+    suspend fun getActiveSupplies(): List<String> = withContext(Dispatchers.IO) {
+        val token = prefs.getWbApiToken()
+        val url = prefs.getWbSuppliesUrl()
+        if (token.isBlank()) return@withContext emptyList()
+
+        val activeList = mutableListOf<String>()
+        val limit = 100
+        var next = 0L
+
+        do {
+            val request = Request.Builder()
+                .url("$url?limit=$limit&next=$next")
+                .addHeader("Authorization", "Bearer $token")
+                .get()
+                .build()
+
+            try {
+                val response = client.newCall(request).execute()
+                val responseBody = response.body?.string() ?: break
+                if (!response.isSuccessful) break
+
+                val jsonResponse = JsonParser.parseString(responseBody).asJsonObject
+                val supplies = jsonResponse.getAsJsonArray("supplies") ?: break
+                if (supplies.size() == 0) break
+
+                for (i in 0 until supplies.size()) {
+                    val supply = supplies[i].asJsonObject
+                    if (supply.has("done") && !supply.get("done").asBoolean) {
+                        val supplyId = supply.get("id").asString
+                        if (!activeList.contains(supplyId)) {
+                            activeList.add(supplyId)
+                        }
+                    }
+                }
+
+                val nextValue = if (jsonResponse.has("next")) jsonResponse.get("next").asLong else 0L
+                if (nextValue <= 0 || nextValue == next) break
+                next = nextValue
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка getActiveSupplies: ${e.message}")
+                break
+            }
+        } while (true)
+
+        return@withContext activeList
+    }
+
     suspend fun createSupply(supplyName: String): String? = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
         val url = prefs.getWbSuppliesUrl()

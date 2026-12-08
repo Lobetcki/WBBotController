@@ -538,4 +538,54 @@ class WBDeliveryAndQRCodes(private val context: Context) {
             } catch (_: Exception) {}
         }
     }
+
+    /**
+     * Объединяет QR-стикеры коробок (грузомест) поставки в PDF-файл (для конкретной коробки или для всех)
+     */
+    fun createMergedQrCodesPdf(qrFiles: List<File>, supplyId: String, boxIndex: Int? = null): File? {
+        val validFiles = if (boxIndex != null && boxIndex > 0 && boxIndex <= qrFiles.size) {
+            listOf(qrFiles[boxIndex - 1]).filter { it.exists() }
+        } else {
+            qrFiles.filter { it.exists() }
+        }
+        if (validFiles.isEmpty()) return null
+
+        val fileName = if (boxIndex != null) "qr_code_${supplyId}_box_${boxIndex}.pdf" else "qr_codes_${supplyId}.pdf"
+        val outputFile = File(context.cacheDir, fileName)
+        val pdfDocument = android.graphics.pdf.PdfDocument()
+
+        return try {
+            var pageIndex = 1
+            for (file in validFiles) {
+                val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: continue
+
+                val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, pageIndex).create()
+                val page = pdfDocument.startPage(pageInfo)
+
+                page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+                pdfDocument.finishPage(page)
+
+                bitmap.recycle()
+                pageIndex++
+            }
+
+            if (pageIndex == 1) {
+                pdfDocument.close()
+                return null
+            }
+
+            FileOutputStream(outputFile).use { fos ->
+                pdfDocument.writeTo(fos)
+            }
+            Log.i(TAG, "✅ Создан PDF-файл с QR-кодом коробки: ${outputFile.absolutePath}")
+            outputFile
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Ошибка объединения QR-кодов в PDF: ${e.message}", e)
+            null
+        } finally {
+            try {
+                pdfDocument.close()
+            } catch (_: Exception) {}
+        }
+    }
 }
