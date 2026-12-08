@@ -294,7 +294,7 @@ class PreferencesManager(context: Context) {
     fun getCheckIntervalMinutes(): Int = prefs.getInt("check_interval_minutes", 15)
     fun setCheckIntervalMinutes(minutes: Int) = prefs.edit().putInt("check_interval_minutes", minutes).apply()
 
-    fun getNumberCargoSpaces(): Int = prefs.getInt("number_cargo_spaces", 1)
+    fun getNumberCargoSpaces(): Int = prefs.getInt("number_cargo_spaces", 0)
     fun setNumberCargoSpaces(numberCargoSpaces: Int) = prefs.edit().putInt("number_cargo_spaces", numberCargoSpaces).apply()
 
     fun getLimitForSelectionList(): Int = prefs.getInt("limit_for_selection_list", 1000)
@@ -318,10 +318,52 @@ class PreferencesManager(context: Context) {
     fun isAutoCreateSupply(): Boolean = prefs.getBoolean("auto_create_supply", true)
     fun setAutoCreateSupply(enabled: Boolean) = prefs.edit().putBoolean("auto_create_supply", enabled).apply()
 
+    // ==================== MAX Messenger Settings ====================
+
+    fun getMaxBotToken(): String = prefs.getString("max_bot_token", "") ?: ""
+    fun setMaxBotToken(token: String) = prefs.edit().putString("max_bot_token", token).apply()
+
+    fun getMaxOrdersChatId(): String = prefs.getString("max_orders_chat_id", "") ?: ""
+    fun setMaxOrdersChatId(chatId: String) = prefs.edit().putString("max_orders_chat_id", chatId).apply()
+
+    fun getMaxSupplyChatId(): String = prefs.getString("max_supply_chat_id", "") ?: ""
+    fun setMaxSupplyChatId(chatId: String) = prefs.edit().putString("max_supply_chat_id", chatId).apply()
+
+    fun getMaxOrdersThreadId(): Int = prefs.getInt("max_orders_thread_id", 0)
+    fun setMaxOrdersThreadId(threadId: Int) = prefs.edit().putInt("max_orders_thread_id", threadId).apply()
+
+    fun getMaxSupplyThreadId(): Int = prefs.getInt("max_supply_thread_id", 0)
+    fun setMaxSupplyThreadId(threadId: Int) = prefs.edit().putInt("max_supply_thread_id", threadId).apply()
+
+    fun isMaxBotEnabled(): Boolean = prefs.getBoolean("max_bot_enabled", false)
+    fun setMaxBotEnabled(enabled: Boolean) = prefs.edit().putBoolean( "max_bot_enabled", enabled).apply()
+
+    fun getMaxCheckIntervalMinutes(): Int = prefs.getInt("max_check_interval_minutes", 15)
+    fun setMaxCheckIntervalMinutes(minutes: Int) = prefs.edit().putInt("max_check_interval_minutes", minutes).apply()
+
+    // ==================== App Version Tracking ====================
+
+    fun getLastAppVersion(): String = prefs.getString("last_app_version", "") ?: ""
+    fun setLastAppVersion(version: String) = prefs.edit().putString("last_app_version", version).apply()
+
     // ==================== Helper Methods ====================
 
     fun isBotConfigured(): Boolean {
         return getBotToken().isNotEmpty() && getWbApiToken().isNotEmpty()
+    }
+
+    fun resetUrlsToDefaults() {
+        prefs.edit()
+            .remove("wb_orders_url")
+            .remove("wb_supplies_url")
+            .remove("wb_add_orders_url")
+            .remove("wb_id_orders_in_supply_url")
+            .remove("wb_stickers_url")
+            .remove("wb_list_ids_box_url")
+            .remove("wb_qr_codes_url")
+            .remove("wb_add_number_cargo_spaces_url")
+            .remove("wb_orders_details_url")
+            .apply()
     }
 
     fun resetAllSettings() {
