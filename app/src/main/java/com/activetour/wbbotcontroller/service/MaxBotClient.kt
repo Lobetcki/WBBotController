@@ -1,6 +1,7 @@
 package com.activetour.wbbotcontroller.service
 
-import android.util.Log
+import com.activetour.wbbotcontroller.utils.AppLog as Log
+import com.activetour.wbbotcontroller.utils.SystemJournal
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +79,7 @@ class MaxBotClient(private val botToken: String, private val baseUrl: String = "
             val response = client.newCall(request).execute()
             val responseBody = response.body?.string().orEmpty()
             if (response.isSuccessful) {
-                Log.d(TAG, "✅ Сообщение успешно отправлено в MAX: chatId=$chatId, threadId=$threadId")
+                SystemJournal.recordOutgoing("MAX", chatId, threadId, text)
                 true
             } else {
                 Log.e(TAG, "❌ Ошибка отправки в MAX API. Код: ${response.code}, Ответ: $responseBody")
@@ -125,7 +126,7 @@ class MaxBotClient(private val botToken: String, private val baseUrl: String = "
             val response = client.newCall(request).execute()
             val responseBody = response.body?.string().orEmpty()
             if (response.isSuccessful) {
-                Log.d(TAG, "✅ Файл ${file.name} успешно отправлен в MAX Мессенджер")
+                SystemJournal.recordOutgoing("MAX", chatId, threadId, caption, file.name)
                 true
             } else {
                 Log.e(TAG, "❌ Ошибка отправки файла в MAX. Код: ${response.code}, Ответ: $responseBody")

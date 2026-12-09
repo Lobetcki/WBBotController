@@ -6,6 +6,15 @@ import android.content.SharedPreferences
 class PreferencesManager(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("bot_prefs", Context.MODE_PRIVATE)
 
+    fun reportBotError(message: String) {
+        AppLog.e("Бот", message)
+    }
+
+    internal fun migrateBotErrors() {
+        prefs.getStringSet("bot_errors", emptySet()).orEmpty().forEach(::reportBotError)
+        prefs.edit().remove("bot_errors").apply()
+    }
+
     // ==================== Telegram Settings ====================
 
     fun getBotToken(): String = prefs.getString("bot_token", "") ?: ""
@@ -63,8 +72,7 @@ class PreferencesManager(context: Context) {
         val botId = getBotId()
         val set = prefs.getStringSet("orders_chat_ids", emptySet()) ?: emptySet()
         val cleaned = set.filter { it.isNotBlank() && it != botId }.toSet()
-        if (cleaned.isNotEmpty()) return cleaned
-        return getAllChatIds()
+        return cleaned
     }
 
     fun addOrdersChatId(chatId: String) {
@@ -82,8 +90,7 @@ class PreferencesManager(context: Context) {
         val botId = getBotId()
         val set = prefs.getStringSet("supply_chat_ids", emptySet()) ?: emptySet()
         val cleaned = set.filter { it.isNotBlank() && it != botId }.toSet()
-        if (cleaned.isNotEmpty()) return cleaned
-        return getOrdersChatIds()
+        return cleaned
     }
 
     fun addSupplyChatId(chatId: String) {
@@ -196,6 +203,26 @@ class PreferencesManager(context: Context) {
             return cleaned
         }
         return all
+    }
+
+    internal fun registerTelegramChat(chatId: String, threadId: Int): Boolean {
+        if (chatId.isBlank() || chatId == getBotId()) return false
+
+        val editor = prefs.edit()
+            .putStringSet("all_chat_ids", getAllChatIds() + chatId)
+            .putStringSet("orders_chat_ids", prefs.getStringSet("orders_chat_ids", emptySet()).orEmpty() + chatId)
+            .putStringSet("supply_chat_ids", prefs.getStringSet("supply_chat_ids", emptySet()).orEmpty() + chatId)
+            .putInt("orders_thread_id_$chatId", threadId)
+            .putInt("supply_thread_id_$chatId", threadId)
+            .putInt("message_thread_id_$chatId", threadId)
+            .putInt("orders_thread_id", threadId)
+            .putInt("supply_thread_id", threadId)
+            .putBoolean("welcome_sent", true)
+        if (threadId > 0) {
+            editor.putString("message_thread_chat_id", chatId)
+                .putInt("message_thread_id", threadId)
+        }
+        return editor.commit()
     }
 
     fun addChatId(chatId: String) {
@@ -357,6 +384,41 @@ class PreferencesManager(context: Context) {
 
     fun getMaxSupplyThreadId(): Int = prefs.getInt("max_supply_thread_id", 0)
     fun setMaxSupplyThreadId(threadId: Int) = prefs.edit().putInt("max_supply_thread_id", threadId).apply()
+
+    fun getMaxOrdersChats(): Map<String, Int> =
+        getMaxChats("max_orders_chats", getMaxOrdersChatId(), getMaxOrdersThreadId())
+
+    fun getMaxSupplyChats(): Map<String, Int> =
+        getMaxChats("max_supply_chats", getMaxSupplyChatId(), getMaxSupplyThreadId())
+
+    fun registerMaxOrdersChat(chatId: String, threadId: Int) =
+        registerMaxChat("max_orders_chats", chatId, threadId)
+
+    fun registerMaxSupplyChat(chatId: String, threadId: Int) =
+        registerMaxChat("max_supply_chats", chatId, threadId)
+
+    fun clearMaxChatBindings() {
+        prefs.edit().remove("max_orders_chats").remove("max_supply_chats").apply()
+    }
+
+    private fun getMaxChats(key: String, manualChatId: String, manualThreadId: Int): Map<String, Int> =
+        buildMap {
+            if (manualChatId.isNotBlank()) put(manualChatId.trim(), manualThreadId)
+            putAll(getRegisteredMaxChats(key))
+        }
+
+    private fun getRegisteredMaxChats(key: String): Map<String, Int> =
+        prefs.getStringSet(key, emptySet()).orEmpty().mapNotNull { entry ->
+            val chatId = entry.substringBeforeLast(':')
+            val threadId = entry.substringAfterLast(':').toIntOrNull()
+            if (chatId.isBlank() || threadId == null) null else chatId to threadId
+        }.toMap()
+
+    private fun registerMaxChat(key: String, chatId: String, threadId: Int) {
+        if (chatId.isBlank()) return
+        val chats = getRegisteredMaxChats(key) + (chatId to threadId)
+        prefs.edit().putStringSet(key, chats.map { (id, topic) -> "$id:$topic" }.toSet()).apply()
+    }
 
     fun isMaxBotEnabled(): Boolean = prefs.getBoolean("max_bot_enabled", false)
     fun setMaxBotEnabled(enabled: Boolean) = prefs.edit().putBoolean( "max_bot_enabled", enabled).apply()

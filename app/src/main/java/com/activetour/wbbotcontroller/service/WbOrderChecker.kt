@@ -1,7 +1,7 @@
 package com.activetour.wbbotcontroller.service
 
 import android.content.Context
-import android.util.Log
+import com.activetour.wbbotcontroller.utils.AppLog as Log
 import com.activetour.wbbotcontroller.model.WBOrder
 import com.activetour.wbbotcontroller.utils.PreferencesManager
 import com.google.gson.Gson
@@ -28,8 +28,7 @@ class WbOrderChecker(private val context: Context) {
         val url = prefs.getWbOrdersUrl()
 
         if (token.isBlank()) {
-            Log.e(TAG, "❌ WB API токен не настроен!")
-            return@withContext emptyList()
+            throw IOException("Токен Wildberries не настроен.")
         }
 
         val request = Request.Builder()
@@ -40,19 +39,18 @@ class WbOrderChecker(private val context: Context) {
 
         try {
             val response = client.newCall(request).execute()
-            val responseBody = response.body?.string() ?: return@withContext emptyList()
+            val responseBody = response.body?.string() ?: throw IOException("Wildberries не вернул список заказов.")
 
             Log.d(TAG, "HTTP Status: ${response.code}")
 
             if (!response.isSuccessful) {
-                Log.e(TAG, "Ошибка WB API: ${response.code} - $responseBody")
-                return@withContext emptyList()
+                throw IOException("Wildberries отклонил запрос заказов (HTTP ${response.code}).")
             }
 
             parseOrdersResponse(responseBody)
         } catch (e: IOException) {
             Log.e(TAG, "Ошибка при получении заказов: ${e.message}", e)
-            emptyList()
+            throw e
         }
     }
 
@@ -62,7 +60,7 @@ class WbOrderChecker(private val context: Context) {
 
             if (!jsonObject.has("orders")) {
                 Log.w(TAG, "Ответ не содержит поля 'orders'")
-                return emptyList()
+                throw IOException("В ответе Wildberries отсутствует список заказов.")
             }
 
             val ordersArray = jsonObject.getAsJsonArray("orders")
@@ -84,7 +82,7 @@ class WbOrderChecker(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка парсинга JSON: ${e.message}")
             Log.d(TAG, "Ответ сервера: $responseBody")
-            return emptyList()
+            throw IOException("Не удалось прочитать список заказов Wildberries.", e)
         }
     }
 }
