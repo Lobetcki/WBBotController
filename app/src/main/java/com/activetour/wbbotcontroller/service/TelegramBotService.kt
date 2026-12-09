@@ -911,7 +911,10 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             val message = "✅ Поставка №${supplyNum} (`$activeSupply`) успешно переведена в статус 'В доставке'!$resetMsg"
             reply(target, message)
         } else {
-            commandFailure("Не удалось передать поставку №$supplyNum в доставку. Проверьте её статус перед повтором.", target)
+            commandFailure(
+                result.userMessage ?: "Не удалось передать поставку №$supplyNum в доставку. Проверьте её статус перед повтором.",
+                target
+            )
         }
     }
 

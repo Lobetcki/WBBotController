@@ -220,7 +220,11 @@ class WBDeliveryAndQRCodes(private val context: Context) {
      * Запрос QR-кодов грузомест (коробок) поставки от WB API
      */
     data class QrResult(val files: List<File>, val errorMessage: String?)
-    data class DeliveryResult(val success: Boolean, val errorMessage: String?)
+    data class DeliveryResult(
+        val success: Boolean,
+        val errorMessage: String?,
+        val userMessage: String? = null
+    )
 
     private fun parseWbError(responseBody: String, responseCode: Int): String {
         if (responseBody.isBlank()) return "HTTP ошибка ${responseCode}"
@@ -284,8 +288,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 for ((index, element) in stickersArray.withIndex()) {
                     val stickerObj = element.asJsonObject
                     val fileContent = stickerObj.get("file")
-                        ?.takeUnless { it.isJsonNull }
+                        ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                         ?.asString
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
                         .orEmpty()
                     if (fileContent.isNotEmpty()) {
                         try {
@@ -351,8 +357,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                     element.takeIf { it.isJsonObject }
                         ?.asJsonObject
                         ?.get("id")
-                        ?.takeUnless { it.isJsonNull }
+                        ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                         ?.asString
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
                 }
             } else {
                 val errorBody = response.body?.string().orEmpty()
@@ -453,14 +461,17 @@ class WBDeliveryAndQRCodes(private val context: Context) {
      * Передать поставку в доставку с детализацией ошибки от WB API
      */
     suspend fun sendToDeliveryWithDetails(supplyId: String): DeliveryResult = withContext(Dispatchers.IO) {
-        val actualTrbxCount = getTrbxCountForSupply(supplyId)
-        if (actualTrbxCount <= 0) {
-            Log.e(TAG, "❌ Передача в доставку заблокирована: у поставки $supplyId на сервере WB 0 грузомест!")
-            return@withContext DeliveryResult(
-                false,
-                "На Wildberries 0 грузомест (коробок). Вызовите '📦 Сформировать поставку' и укажите количество коробок."
-            )
+        val boxIds = getTrbxIdsForSupply(supplyId)
+        val blockedMessage = when {
+            boxIds == null -> "Не удалось проверить грузоместа в Wildberries. Передача в доставку отменена."
+            boxIds.isEmpty() -> "У поставки нет зарегистрированных коробок. Сначала сформируйте поставку и укажите количество коробок."
+            else -> null
         }
+        if (blockedMessage != null) {
+            Log.w(TAG, "Поставка $supplyId. $blockedMessage")
+            return@withContext DeliveryResult(false, blockedMessage, userMessage = blockedMessage)
+        }
+        val actualTrbxCount = checkNotNull(boxIds).distinct().size
         val token = prefs.getWbApiToken()
         if (token.isBlank()) return@withContext DeliveryResult(false, "WB API токен не настроен")
 

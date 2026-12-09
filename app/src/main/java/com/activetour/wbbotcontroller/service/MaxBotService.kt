@@ -416,28 +416,23 @@ class MaxBotService : Service() {
             return
         }
 
-        /**
-         * Переводит активную поставку в статус 'В доставке' в WB API
-         */
-        val cargoSpaces = preferencesManager.getNumberCargoSpaces()
-        if (cargoSpaces <= 0) {
-            commandFailure(chatId, threadId, "Передача в доставку недоступна. Количество коробок должно быть больше 0")
-            return
-        }
-
         val delivery = WBDeliveryAndQRCodes(applicationContext)
         val result = delivery.sendToDeliveryWithDetails(activeSupply)
 
         if (result.success) {
             sendMaxMessage(
                 chatId,
-                "✅ Поставка `$activeSupply` успешно переведена в статус 'В доставке' в MAX! (Коробок: $cargoSpaces)",
+                "✅ Поставка `$activeSupply` успешно переведена в статус 'В доставке' в MAX!",
                 threadId
             )
             Log.i(TAG, "Поставка $activeSupply переведена в доставку (MAX).")
         } else {
             Log.e(TAG, "Не удалось перевести поставку $activeSupply в доставку. Причина: ${result.errorMessage.orEmpty()}")
-            sendMaxMessage(chatId, "⚠️ Не удалось передать поставку в доставку. Проверьте её статус перед повтором.", threadId)
+            sendMaxMessage(
+                chatId,
+                "⚠️ " + (result.userMessage ?: "Не удалось передать поставку в доставку. Проверьте её статус перед повтором."),
+                threadId
+            )
         }
     }
 
