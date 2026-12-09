@@ -216,6 +216,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun checkNow() {
+        if (!TelegramBotService.isRunning) {
+            Log.w(TAG, "Сначала нажмите «Включить бот».")
+            return
+        }
 
         if (preferencesManager.getAllChatIds().isEmpty()) {
             Log.w(TAG, "Проверка заказов недоступна. Отправьте СТАРТ в чате Telegram, чтобы привязать чат.")
@@ -229,6 +233,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendToDeliveryAndGetQRCodes(cargoSpaces: Int) {
+        if (!TelegramBotService.isRunning) {
+            Log.w(TAG, "Сначала нажмите «Включить бот».")
+            return
+        }
         if (cargoSpaces <= 0) {
             Log.w(TAG, "Запрос QR-кодов отклонён. Укажите количество коробок больше нуля.")
             Toast.makeText(this, "⚠️ Количество коробок должно быть больше 0!", Toast.LENGTH_LONG).show()

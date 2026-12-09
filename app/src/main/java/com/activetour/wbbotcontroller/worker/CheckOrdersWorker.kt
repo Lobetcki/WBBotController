@@ -22,7 +22,7 @@ class CheckOrdersWorker(
             val prefs = PreferencesManager(applicationContext)
 
             // Проверяем, включён ли бот
-            if (!prefs.isBotEnabled()) {
+            if (!prefs.isBotEnabled() || !TelegramBotService.isRunning) {
                 Log.d(TAG, "Бот выключен, проверка отменена")
                 return Result.success()
             }

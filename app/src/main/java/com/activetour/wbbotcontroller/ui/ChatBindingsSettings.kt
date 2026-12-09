@@ -1,0 +1,124 @@
+package com.activetour.wbbotcontroller.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.activetour.wbbotcontroller.utils.PreferencesManager
+
+private data class ChatBinding(
+    val chatId: String,
+    val ordersTopic: Int?,
+    val supplyTopic: Int?,
+    val supportsTopics: Boolean
+)
+
+@Composable
+internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
+    var bindings by remember { mutableStateOf(emptyList<ChatBinding>()) }
+    var chatToRemove by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(prefs, isMax) {
+        val unregister = prefs.observeChatBindings {
+            val orders = if (isMax) prefs.getMaxOrdersChats()
+                else prefs.getOrdersChatIds().associateWith(prefs::getOrdersThreadId)
+            val supplies = if (isMax) prefs.getMaxSupplyChats()
+                else prefs.getSupplyChatIds().associateWith(prefs::getSupplyThreadId)
+            bindings = (orders.keys + supplies.keys).sorted().map { chatId ->
+                ChatBinding(chatId, orders[chatId], supplies[chatId],
+                    prefs.supportsChatTopics(isMax, chatId, orders[chatId], supplies[chatId]))
+            }
+        }
+        onDispose { unregister() }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Привязанные чаты", style = MaterialTheme.typography.titleMedium)
+        if (bindings.isEmpty()) {
+            Text("Отправьте «СТАРТ» боту в чате, который нужно добавить.")
+        }
+        for (binding in bindings) {
+            key(binding.chatId) {
+                val chatId = binding.chatId
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Чат $chatId", style = MaterialTheme.typography.titleSmall)
+                        if (binding.supportsTopics) {
+                            TopicField("ID темы заказов", binding.ordersTopic) { topic ->
+                                if (isMax) prefs.registerMaxOrdersChat(chatId, topic)
+                                else prefs.setOrdersThreadId(chatId, topic)
+                            }
+                            TopicField("ID темы поставок", binding.supplyTopic) { topic ->
+                                if (isMax) prefs.registerMaxSupplyChat(chatId, topic)
+                                else prefs.setSupplyThreadId(chatId, topic)
+                            }
+                        } else {
+                            if (binding.ordersTopic != null) Text("Заказы → основной чат")
+                            if (binding.supplyTopic != null) Text("Поставки → основной чат")
+                        }
+                        TextButton(onClick = { chatToRemove = chatId }) { Text("Удалить чат") }
+                    }
+                }
+            }
+        }
+    }
+
+    chatToRemove?.let { chatId ->
+        AlertDialog(
+            onDismissRequest = { chatToRemove = null },
+            title = { Text("Удалить чат $chatId?") },
+            text = { Text("Чат будет удалён из рассылки заказов и поставок.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (isMax) prefs.removeMaxChat(chatId) else prefs.removeChatId(chatId)
+                    chatToRemove = null
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { chatToRemove = null }) { Text("Отмена") } }
+        )
+    }
+}
+
+@Composable
+private fun TopicField(label: String, topic: Int?, onSave: (Int) -> Unit) {
+    val saved = topic?.takeIf { it > 0 }?.toString().orEmpty()
+    var text by remember(topic) { mutableStateOf(saved) }
+    val entered = if (text.isBlank() && topic != null) 0 else text.trim().toIntOrNull()?.takeIf { it > 0 }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it },
+        label = { Text(label) },
+        supportingText = {
+            Text(if (topic == null) "Рассылка не привязана" else "Пустое поле — основной чат")
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        isError = text.isNotBlank() && entered == null,
+        modifier = Modifier.fillMaxWidth()
+    )
+    if (text != saved) {
+        TextButton(enabled = entered != null, onClick = { entered?.let(onSave) }) {
+            Text("Сохранить тему")
+        }
+    }
+}

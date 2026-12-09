@@ -29,7 +29,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import org.telegram.telegrambots.meta.api.methods.GetMe
 import kotlinx.coroutines.withContext
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient
@@ -77,37 +76,17 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         private const val PERIODIC_WORK_NAME = "telegram_bot_periodic_check"
     }
 
+    private var startupRequested = false
+    private var stopObservingToken: (() -> Unit)? = null
+
     override fun onCreate() {
         super.onCreate()
-        Log.d(TAG, "========== onCreate: НАЧАЛО ==========")
-
-        try {
-            preferencesManager = PreferencesManager(this)
-            Log.d(TAG, "✅ onCreate: PreferencesManager инициализирован")
-
-            val isBotEnabled = preferencesManager.isBotEnabled()
-            Log.d(TAG, "onCreate: isBotEnabled = $isBotEnabled")
-
-            if (!isBotEnabled) {
-                Log.w(TAG, "⚠️ onCreate: botEnabled = false, останавливаем сервис")
-                stopSelf()
-                return
-            }
-
-            createNotificationChannel()
-            Log.d(TAG, "✅ onCreate: NotificationChannel создан")
-
-            startForeground(NOTIFICATION_ID, createNotification())
-            Log.d(TAG, "✅ onCreate: startForeground выполнен")
-
-            startBot()
-            Log.d(TAG, "✅ onCreate: startBot вызван")
-
-        } catch (e: Exception) {
-            Log.e(TAG, "❌ onCreate: КРИТИЧЕСКАЯ ОШИБКА!", e)
+        preferencesManager = PreferencesManager(this)
+        stopObservingToken = preferencesManager.observeTelegramTokenChanges {
+            preferencesManager.setBotEnabled(false)
             stopSelf()
+            Log.i(TAG, "Токен Telegram изменён. Нажмите «Включить бот», чтобы подключить нового бота.")
         }
-        Log.d(TAG, "========== onCreate: КОНЕЦ ==========")
     }
 
     private data class ReplyTarget(val chatId: String, val threadId: Int)
@@ -162,11 +141,25 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
                     Log.d(TAG, "startBot: регистрация бота...")
                     telegramClient.execute(GetMe())
+                    @Suppress("DEPRECATION")
+                    val packageInfo = packageManager.getPackageInfo(packageName, 0)
+                    val updated = preferencesManager.hasPendingAppUpdate(
+                        packageInfo.firstInstallTime, packageInfo.lastUpdateTime
+                    )
+                    if (updated) preferencesManager.restoreChatBindings()
                     botApplication.registerBot(token, this@TelegramBotService)
                     running.value = true
                     getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, createNotification())
-                    Log.i(TAG, "Бот запущен")
-                    showAndroidNotification("Бот запущен", "Telegram-бот подключён.")
+                    if (updated) {
+                        val message = "Приложение, обслуживающее бота, обновлено."
+                        Log.i(TAG, message)
+                        sendBotStatusToBoundChats(message)
+                        preferencesManager.markAppUpdateAnnounced(packageInfo.lastUpdateTime)
+                    } else {
+                        Log.i(TAG, "Бот запущен")
+                        showAndroidNotification("Бот запущен", "Telegram-бот подключён.")
+                        sendBotStatusToBoundChats("Бот запущен")
+                    }
                     Log.d(TAG, "✅ startBot: бот успешно зарегистрирован")
 
                     registerBotCommands()
@@ -177,18 +170,16 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     }
 
                     Log.d(TAG, "startBot: запуск периодической проверки...")
-                    startPeriodicCheck()
+                    startPeriodicCheck(delayFirstCheck = updated)
                     Log.d(TAG, "✅ startBot: периодическая проверка запущена")
 
                     // Проверяем заказы только если уже есть активный чат
-                    if (preferencesManager.getAllChatIds().isNotEmpty()) {
+                    if (!updated && preferencesManager.getAllChatIds().isNotEmpty()) {
                         Log.d(TAG, "startBot: первая проверка заказов...")
                         withContext(Dispatchers.IO) {
                             checkAndNotifyAboutOrders()
                         }
                         Log.d(TAG, "✅ startBot: первая проверка выполнена")
-                    } else {
-                        Log.d(TAG, "startBot: чат ещё не активирован, первая проверка отложена до получения сообщения")
                     }
 
                     Log.d(TAG, "Привязанные чаты: ${preferencesManager.getAllChatIds().joinToString().ifEmpty { "нет" }}.")
@@ -215,7 +206,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     /**
      * Запуск периодической проверки через WorkManager
      */
-    private fun startPeriodicCheck() {
+    private fun startPeriodicCheck(delayFirstCheck: Boolean) {
         Log.d(TAG, "---------- startPeriodicCheck: НАЧАЛО ----------")
 
         try {
@@ -231,11 +222,12 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 actualInterval, TimeUnit.MINUTES
             )
                 .setConstraints(constraints)
+                .apply { if (delayFirstCheck) setInitialDelay(actualInterval, TimeUnit.MINUTES) }
                 .build()
 
             WorkManager.getInstance(this).enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                if (delayFirstCheck) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE else ExistingPeriodicWorkPolicy.KEEP,
                 periodicWorkRequest
             )
             Log.d(TAG, "✅ startPeriodicCheck: WorkManager выполнен")
@@ -256,7 +248,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
         try {
 
-            target?.let { reply(it, "🔍 Проверяю заказы Wildberries…") }
+//            target?.let { reply(it, "🔍 Проверяю заказы Wildberries…") }
             val orderChecker = WbOrderChecker(applicationContext)
             val newOrders = orderChecker.getNewOrders()
 
@@ -372,8 +364,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      * Обработка входящих сообщений и кнопок от Telegram
      */
     override fun consume(update: Update) {
-        Log.d(TAG, "🔔 consume: получено обновление от Telegram")
-
         var origin: ReplyTarget? = null
         try {
             // 1. Обработка нажатий на инлайн-кнопки (CallbackQuery)
@@ -385,7 +375,9 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
                 val target = ReplyTarget(chatId, threadId)
                 origin = target
-                Log.d(TAG, "🔔 callbackQuery: chatId=$chatId, threadId=$threadId, data=$callbackData")
+                if (callbackData != "cmd_cancel") {
+                    Log.d(TAG, "🔔 callbackQuery: chatId=$chatId, threadId=$threadId, data=$callbackData")
+                }
 
                 try {
                     val answer = AnswerCallbackQuery.builder()
@@ -480,7 +472,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
                     "cmd_cancel" -> {
                         pendingSupplies.remove(target)
-                        reply(target, "Действие отменено.")
                     }
                 }
                 return
@@ -495,7 +486,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 val threadId = update.message.messageThreadId // <-- Получаем ID подгруппы
                 val target = ReplyTarget(chatId, threadId ?: 0)
                 origin = target
-                Log.d(TAG, "Получено сообщение Telegram. ID чата: $chatId, тема: ${threadId ?: 0}.")
 
                 // Обработка стартовых команд
                 if (text.equals("ПОСТАВКА", ignoreCase = true)
@@ -503,6 +493,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 ) {
 
                     val currentThread = threadId ?: 0
+                    preferencesManager.setTelegramTopicSupport(chatId, currentThread > 0 || update.message.chat.isForum == true)
                     preferencesManager.setSupplyThreadId(chatId, currentThread)
                     addChat(chatId)
 
@@ -526,6 +517,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         commandFailure("Не удалось сохранить ID чата Telegram $chatId.", target)
                         return
                     }
+                    preferencesManager.setTelegramTopicSupport(chatId, currentThread > 0 || update.message.chat.isForum == true)
                     val topic = if (currentThread > 0) currentThread.toString() else "основной чат"
                     Log.i(TAG, "Telegram: ID чата $chatId записан, тема: $topic.")
 
@@ -567,7 +559,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         )
                     ) {
                         pendingSupplies.remove(target)
-                        sendMessage(chatId, "❌ *Действие отменено.*", targetThread)
                         return
                     }
 
@@ -679,7 +670,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 .messageId(messageId)
                 .build()
             telegramClient.execute(deleteMsg)
-            Log.d(TAG, "🗑️ Сообщение $messageId в чате $chatId удалено")
         } catch (e: Exception) {
             Log.w(TAG, "Не удалось удалить сообщение $messageId в $chatId: ${e.message}")
         }
@@ -968,7 +958,10 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 SystemJournal.recordOutgoing("Telegram", chatId, messageThreadId, text)
                 return true
             } catch (e: TelegramApiException) {
-                if (e.message?.contains(
+                if (generateSequence<Throwable>(e) { it.cause }.any { it is java.net.SocketTimeoutException }) {
+                    Log.e(TAG, "Telegram не подтвердил отправку в чат $chatId, тема $messageThreadId.", e)
+                    reportError("Telegram не ответил вовремя. Проверьте чат $chatId, сообщение могло быть доставлено.")
+                } else if (e.message?.contains(
                         "message thread not found",
                         ignoreCase = true
                     ) == true
@@ -1061,6 +1054,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        stopObservingToken?.invoke()
         super.onDestroy()
         running.value = false
         serviceScope.cancel()
@@ -1267,12 +1261,25 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Обработка команд
-        when (intent?.getStringExtra("command")) {
+        val command = intent?.getStringExtra("command")
+        if (command != "enableFromApp" && !startupRequested) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+
+        when (command) {
             "enableFromApp" -> {
-                serviceScope.launch {
-                    runningState.first { it }
-                    sendBotStatusToBoundChats("Бот запущен")
+                if (startupRequested) return START_NOT_STICKY
+                startupRequested = true
+                try {
+                    createNotificationChannel()
+                    startForeground(NOTIFICATION_ID, createNotification())
+                    startBot()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Не удалось запустить сервис Telegram.", e)
+                    reportError("Не удалось запустить Telegram-бота.")
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
             }
 
@@ -1310,6 +1317,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
 
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 }

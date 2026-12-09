@@ -1,6 +1,7 @@
 package com.activetour.wbbotcontroller
 
 import android.os.Bundle
+import com.activetour.wbbotcontroller.ui.ChatBindingsSettings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -93,8 +94,6 @@ fun TelegramSettingsScreen(
 
     // Telegram Settings State
     var botToken by remember { mutableStateOf(preferencesManager.getBotToken()) }
-    var ordersThreadId by remember { mutableStateOf(preferencesManager.getOrdersThreadId().let { if (it == 0) "" else it.toString() }) }
-    var supplyThreadId by remember { mutableStateOf(preferencesManager.getSupplyThreadId().let { if (it == 0) "" else it.toString() }) }
     var checkInterval by remember { mutableStateOf(preferencesManager.getCheckIntervalMinutes().toString()) }
 
     var isModified by remember { mutableStateOf(false) }
@@ -106,11 +105,7 @@ fun TelegramSettingsScreen(
     fun saveAllSettings() {
         preferencesManager.setBotToken(botToken)
 
-        val oThread = ordersThreadId.toIntOrNull() ?: 0
-        preferencesManager.setOrdersThreadId(oThread)
 
-        val sThread = supplyThreadId.toIntOrNull() ?: 0
-        preferencesManager.setSupplyThreadId(sThread)
 
         checkInterval.toIntOrNull()?.let {
             if (it >= 15) {
@@ -229,32 +224,7 @@ fun TelegramSettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedTextField(
-                value = ordersThreadId,
-                onValueChange = {
-                    ordersThreadId = it
-                    isModified = true
-                },
-                label = { Text("ID подчата/темы для Заказов") },
-                placeholder = { Text("Определится автоматически при команде СТАРТ") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = supplyThreadId,
-                onValueChange = {
-                    supplyThreadId = it
-                    isModified = true
-                },
-                label = { Text("ID подчата/темы для Поставок") },
-                placeholder = { Text("Определится автоматически при команде ПОСТАВКА") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Если указать один и тот же ID для обоих подчатов (или оставить пустыми в обычном чате), все сообщения будут приходить в один подчат/чат.") }
-            )
+            ChatBindingsSettings(preferencesManager, isMax = false)
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -389,11 +359,11 @@ fun TelegramSettingsScreen(
                 TextButton(
                     onClick = {
                         preferencesManager.setBotToken("")
+                        (preferencesManager.getAllChatIds() + preferencesManager.getOrdersChatIds() +
+                            preferencesManager.getSupplyChatIds()).forEach(preferencesManager::removeChatId)
                         preferencesManager.setOrdersThreadId(0)
                         preferencesManager.setSupplyThreadId(0)
                         botToken = ""
-                        ordersThreadId = ""
-                        supplyThreadId = ""
                         checkInterval = "15"
                         isModified = false
                         showResetDialog = false

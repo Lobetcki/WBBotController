@@ -115,6 +115,7 @@ class MaxBotService : Service() {
                     val text = msg.get("text")?.asString.orEmpty().trim()
                     val threadId = msg.get("thread_id")?.asInt ?: 0
 
+                    preferencesManager.markMaxTopicSupport(chatId, threadId)
                     handleChatAction(chatId, threadId) { handleMaxMessage(chatId, text, threadId) }
                 } else if (updateObj.has("callback")) {
                     val cb = updateObj.getAsJsonObject("callback")
@@ -122,6 +123,7 @@ class MaxBotService : Service() {
                     val payload = cb.get("payload")?.asString.orEmpty()
                     val threadId = cb.get("thread_id")?.asInt ?: 0
 
+                    preferencesManager.markMaxTopicSupport(chatId, threadId)
                     handleChatAction(chatId, threadId) { handleMaxCallback(chatId, payload, threadId) }
                 }
             }
@@ -183,7 +185,6 @@ class MaxBotService : Service() {
             when {
                 cleanText.equals("Отмена", ignoreCase = true) || cleanText.equals("/cancel", ignoreCase = true) -> {
                     pendingSupplies.remove(origin)
-                    sendMaxMessage(chatId, "Действие отменено.", threadId)
                 }
                 count != null && count > 0 -> {
                     pendingSupplies.remove(origin)
@@ -244,7 +245,6 @@ class MaxBotService : Service() {
             }
             "cmd_cancel" -> {
                 pendingSupplies.remove(chatId to threadId)
-                sendMaxMessage(chatId, "❌ Действие отменено", threadId)
             }
         }
     }

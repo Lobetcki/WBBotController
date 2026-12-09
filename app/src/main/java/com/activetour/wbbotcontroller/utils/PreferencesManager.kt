@@ -18,7 +18,15 @@ class PreferencesManager(context: Context) {
     // ==================== Telegram Settings ====================
 
     fun getBotToken(): String = prefs.getString("bot_token", "") ?: ""
-    fun setBotToken(token: String) = prefs.edit().putString("bot_token", token).apply()
+    fun setBotToken(token: String) = prefs.edit().putString("bot_token", token.trim()).apply()
+
+    fun observeTelegramTokenChanges(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "bot_token") onChange()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     // ==================== Bot ID ====================
 //    fun getChatId(): String = prefs.getString("bot_id", "") ?: ""
@@ -237,10 +245,35 @@ class PreferencesManager(context: Context) {
     }
 
     fun removeChatId(chatId: String) {
-        val current = getAllChatIds().toMutableSet()
-        if (current.remove(chatId)) {
-            prefs.edit().putStringSet("all_chat_ids", current).apply()
-        }
+        prefs.edit()
+            .putStringSet("all_chat_ids", getAllChatIds() - chatId)
+            .putStringSet("orders_chat_ids", getOrdersChatIds() - chatId)
+            .putStringSet("supply_chat_ids", getSupplyChatIds() - chatId)
+            .remove("orders_thread_id_$chatId")
+            .remove("supply_thread_id_$chatId")
+            .remove("message_thread_id_$chatId")
+            .remove("telegram_topics_$chatId")
+            .apply()
+    }
+
+    fun setTelegramTopicSupport(chatId: String, supported: Boolean) {
+        prefs.edit().putBoolean("telegram_topics_$chatId", supported).apply()
+    }
+
+    fun markMaxTopicSupport(chatId: String, threadId: Int) {
+        if (threadId > 0) prefs.edit().putBoolean("max_topics_$chatId", true).apply()
+    }
+
+    fun supportsChatTopics(isMax: Boolean, chatId: String, ordersTopic: Int?, supplyTopic: Int?): Boolean {
+        val key = if (isMax) "max_topics_$chatId" else "telegram_topics_$chatId"
+        return prefs.getBoolean(key, (ordersTopic ?: 0) > 0 || (supplyTopic ?: 0) > 0)
+    }
+
+    fun observeChatBindings(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onChange()
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     // ==================== Wildberries API Settings ====================
@@ -397,6 +430,21 @@ class PreferencesManager(context: Context) {
     fun registerMaxSupplyChat(chatId: String, threadId: Int) =
         registerMaxChat("max_supply_chats", chatId, threadId)
 
+    fun removeMaxChat(chatId: String) {
+        val editor = prefs.edit().remove("max_topics_$chatId")
+        for (key in listOf("max_orders_chats", "max_supply_chats")) {
+            val retained = getRegisteredMaxChats(key) - chatId
+            editor.putStringSet(key, retained.map { (id, topic) -> "$id:$topic" }.toSet())
+        }
+        if (getMaxOrdersChatId().trim() == chatId) {
+            editor.remove("max_orders_chat_id").remove("max_orders_thread_id")
+        }
+        if (getMaxSupplyChatId().trim() == chatId) {
+            editor.remove("max_supply_chat_id").remove("max_supply_thread_id")
+        }
+        editor.apply()
+    }
+
     fun clearMaxChatBindings() {
         prefs.edit().remove("max_orders_chats").remove("max_supply_chats").apply()
     }
@@ -425,6 +473,25 @@ class PreferencesManager(context: Context) {
 
     fun getMaxCheckIntervalMinutes(): Int = prefs.getInt("max_check_interval_minutes", 15)
     fun setMaxCheckIntervalMinutes(minutes: Int) = prefs.edit().putInt("max_check_interval_minutes", minutes).apply()
+
+    fun hasPendingAppUpdate(firstInstallTime: Long, lastUpdateTime: Long): Boolean =
+        lastUpdateTime > firstInstallTime && prefs.getLong("last_announced_app_update", 0L) < lastUpdateTime
+
+    fun markAppUpdateAnnounced(lastUpdateTime: Long) {
+        prefs.edit().putLong("last_announced_app_update", lastUpdateTime).apply()
+    }
+
+    /** Restore each command's saved role and topic without generating chat replies. */
+    fun restoreChatBindings() {
+        val orders = getOrdersChatIds()
+        val supplies = getSupplyChatIds()
+        val editor = prefs.edit().putStringSet("all_chat_ids", getAllChatIds() + orders + supplies)
+        for (chatId in orders) editor.putInt("orders_thread_id_$chatId", getOrdersThreadId(chatId))
+        for (chatId in supplies) editor.putInt("supply_thread_id_$chatId", getSupplyThreadId(chatId))
+        editor.putStringSet("max_orders_chats", getMaxOrdersChats().map { (id, topic) -> "$id:$topic" }.toSet())
+        editor.putStringSet("max_supply_chats", getMaxSupplyChats().map { (id, topic) -> "$id:$topic" }.toSet())
+        editor.apply()
+    }
 
     // ==================== App Version Tracking ====================
 

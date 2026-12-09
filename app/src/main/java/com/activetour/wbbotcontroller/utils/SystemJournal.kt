@@ -82,6 +82,9 @@ object SystemJournal {
         save(message)
     }
 
+    private fun isMenuOrCancellation(text: String): Boolean =
+        text in setOf("Меню", "Меню:", "Действие отменено.", "❌ Действие отменено", "❌ *Действие отменено.*")
+
     internal fun recordOutgoing(
         messenger: String,
         chatId: String,
@@ -89,6 +92,7 @@ object SystemJournal {
         text: String,
         fileName: String? = null
     ) {
+        if (fileName == null && isMenuOrCancellation(text)) return
         val content = buildString {
             append("Отправлено в чат $chatId")
             if (threadId > 0) append(", тема $threadId")
@@ -126,8 +130,13 @@ object SystemJournal {
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    add(Entry(cursor.getLong(0), cursor.getLong(1), cursor.getInt(2),
-                        cursor.getString(3), cursor.getString(4)))
+                    val tag = cursor.getString(3)
+                    val message = cursor.getString(4)
+                    if ((tag == "Telegram" || tag == "MAX") && message.startsWith("Отправлено в чат ") &&
+                        isMenuOrCancellation(message.substringAfter('\n', ""))
+                    ) continue
+                    if (tag == "TelegramBotService" && message.endsWith("data=cmd_cancel")) continue
+                    add(Entry(cursor.getLong(0), cursor.getLong(1), cursor.getInt(2), tag, message))
                 }
             }
         }

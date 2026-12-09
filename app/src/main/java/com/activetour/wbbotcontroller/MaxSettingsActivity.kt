@@ -1,13 +1,13 @@
 package com.activetour.wbbotcontroller
 
 import android.os.Bundle
+import com.activetour.wbbotcontroller.ui.ChatBindingsSettings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -93,10 +93,6 @@ fun MaxSettingsScreen(
 
     // MAX Settings State
     var maxBotToken by remember { mutableStateOf(preferencesManager.getMaxBotToken()) }
-    var maxOrdersChatId by remember { mutableStateOf(preferencesManager.getMaxOrdersChatId()) }
-    var maxSupplyChatId by remember { mutableStateOf(preferencesManager.getMaxSupplyChatId()) }
-    var maxOrdersThreadId by remember { mutableStateOf(preferencesManager.getMaxOrdersThreadId().let { if (it == 0) "" else it.toString() }) }
-    var maxSupplyThreadId by remember { mutableStateOf(preferencesManager.getMaxSupplyThreadId().let { if (it == 0) "" else it.toString() }) }
     var checkInterval by remember { mutableStateOf(preferencesManager.getMaxCheckIntervalMinutes().toString()) }
 
     var isModified by remember { mutableStateOf(false) }
@@ -107,14 +103,8 @@ fun MaxSettingsScreen(
 
     fun saveAllSettings() {
         preferencesManager.setMaxBotToken(maxBotToken)
-        preferencesManager.setMaxOrdersChatId(maxOrdersChatId)
-        preferencesManager.setMaxSupplyChatId(maxSupplyChatId)
 
-        val oThread = maxOrdersThreadId.toIntOrNull() ?: 0
-        preferencesManager.setMaxOrdersThreadId(oThread)
 
-        val sThread = maxSupplyThreadId.toIntOrNull() ?: 0
-        preferencesManager.setMaxSupplyThreadId(sThread)
 
         checkInterval.toIntOrNull()?.let {
             if (it >= 15) {
@@ -233,59 +223,7 @@ fun MaxSettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedTextField(
-                value = maxOrdersChatId,
-                onValueChange = {
-                    maxOrdersChatId = it
-                    isModified = true
-                },
-                label = { Text("Дополнительный чат заказов (MAX)") },
-                placeholder = { Text("ID чата в MAX для заказов") },
-                modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Для автоматической привязки отправьте СТАРТ в каждом чате заказов") }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = maxSupplyChatId,
-                onValueChange = {
-                    maxSupplyChatId = it
-                    isModified = true
-                },
-                label = { Text("Дополнительный чат поставок (MAX)") },
-                placeholder = { Text("ID чата в MAX для стикеров и QR-кодов") },
-                modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Для автоматической привязки отправьте ПОСТАВКА в каждом чате документов") }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = maxOrdersThreadId,
-                    onValueChange = {
-                        maxOrdersThreadId = it
-                        isModified = true
-                    },
-                    label = { Text("Тема Заказов") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                OutlinedTextField(
-                    value = maxSupplyThreadId,
-                    onValueChange = {
-                        maxSupplyThreadId = it
-                        isModified = true
-                    },
-                    label = { Text("Тема Поставок") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            ChatBindingsSettings(preferencesManager, isMax = true)
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -301,7 +239,7 @@ fun MaxSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "• Chat ID и ID подчатов можно указать вручную выше или определить автоматически\n" +
+                        text = "• ID чата и темы заполняются автоматически после команд боту\n" +
                                 "• СТАРТ активирует бота и привязывает заказы WB, стикеры, QR-коды и листы подбора к текущему чату MAX\n" +
                                 "• ПОСТАВКА направляет стикеры, QR-коды и листы подбора в тему MAX, где отправлена команда\n" +
                                 "• Вы можете разделять рабочие каналы для логистов и упаковщиков в MAX",
@@ -449,10 +387,6 @@ fun MaxSettingsScreen(
                         preferencesManager.setMaxOrdersThreadId(0)
                         preferencesManager.setMaxSupplyThreadId(0)
                         maxBotToken = ""
-                        maxOrdersChatId = ""
-                        maxSupplyChatId = ""
-                        maxOrdersThreadId = ""
-                        maxSupplyThreadId = ""
                         checkInterval = "15"
                         isModified = false
                         showResetDialog = false
