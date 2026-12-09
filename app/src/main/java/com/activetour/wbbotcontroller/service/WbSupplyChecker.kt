@@ -1,7 +1,7 @@
 package com.activetour.wbbotcontroller.service
 
 import android.content.Context
-import android.util.Log
+import com.activetour.wbbotcontroller.utils.AppLog as Log
 import com.activetour.wbbotcontroller.utils.PreferencesManager
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -25,11 +25,12 @@ class WbSupplyChecker(private val context: Context) {
 
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun getLastActiveSupply(): String? = withContext(Dispatchers.IO) {
+    suspend fun getLastActiveSupply(failOnError: Boolean = false): String? = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
         val url = prefs.getWbSuppliesUrl()
         if (token.isBlank()) {
             Log.e(TAG, "❌ WB API токен не настроен!")
+            if (failOnError) throw IOException("Токен Wildberries не настроен.")
             return@withContext null
         }
 
@@ -46,14 +47,23 @@ class WbSupplyChecker(private val context: Context) {
 
             try {
                 val response = client.newCall(request).execute()
-                val responseBody = response.body?.string() ?: break
+                val responseBody = response.body?.string()
+                if (responseBody == null) {
+                    if (failOnError) throw IOException("Wildberries вернул пустой ответ.")
+                    break
+                }
                 if (!response.isSuccessful) {
                     Log.e(TAG, "❌ Ошибка API - получения поставок. Код: ${response.code}")
+                    if (failOnError) throw IOException("Запрос поставок отклонён Wildberries (HTTP ${response.code}).")
                     break
                 }
 
                 val jsonResponse = JsonParser.parseString(responseBody).asJsonObject
-                val supplies = jsonResponse.getAsJsonArray("supplies") ?: break
+                val supplies = jsonResponse.getAsJsonArray("supplies")
+                if (supplies == null) {
+                    if (failOnError) throw IOException("В ответе Wildberries отсутствует список поставок.")
+                    break
+                }
 
                 // Если пришёл пустой массив – новых поставок нет
                 if (supplies.size() == 0) {
@@ -83,6 +93,7 @@ class WbSupplyChecker(private val context: Context) {
                 next = nextValue
 
             } catch (e: Exception) {
+                if (failOnError) throw e
                 Log.e(TAG, "Ошибка: ${e.message}", e)
                 break
             }
@@ -96,10 +107,13 @@ class WbSupplyChecker(private val context: Context) {
         return@withContext lastActiveId
     }
 
-    suspend fun getActiveSupplies(): List<String> = withContext(Dispatchers.IO) {
+    suspend fun getActiveSupplies(failOnError: Boolean = false): List<String> = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
         val url = prefs.getWbSuppliesUrl()
-        if (token.isBlank()) return@withContext emptyList()
+        if (token.isBlank()) {
+            if (failOnError) throw IOException("Токен Wildberries не настроен.")
+            return@withContext emptyList()
+        }
 
         val activeList = mutableListOf<String>()
         val limit = 100
@@ -114,11 +128,22 @@ class WbSupplyChecker(private val context: Context) {
 
             try {
                 val response = client.newCall(request).execute()
-                val responseBody = response.body?.string() ?: break
-                if (!response.isSuccessful) break
+                val responseBody = response.body?.string()
+                if (responseBody == null) {
+                    if (failOnError) throw IOException("Wildberries вернул пустой ответ.")
+                    break
+                }
+                if (!response.isSuccessful) {
+                    if (failOnError) throw IOException("Запрос поставок отклонён Wildberries (HTTP ${response.code}).")
+                    break
+                }
 
                 val jsonResponse = JsonParser.parseString(responseBody).asJsonObject
-                val supplies = jsonResponse.getAsJsonArray("supplies") ?: break
+                val supplies = jsonResponse.getAsJsonArray("supplies")
+                if (supplies == null) {
+                    if (failOnError) throw IOException("В ответе Wildberries отсутствует список поставок.")
+                    break
+                }
                 if (supplies.size() == 0) break
 
                 for (i in 0 until supplies.size()) {
@@ -135,6 +160,7 @@ class WbSupplyChecker(private val context: Context) {
                 if (nextValue <= 0 || nextValue == next) break
                 next = nextValue
             } catch (e: Exception) {
+                if (failOnError) throw e
                 Log.e(TAG, "Ошибка getActiveSupplies: ${e.message}")
                 break
             }

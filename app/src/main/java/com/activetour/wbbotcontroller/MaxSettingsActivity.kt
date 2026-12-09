@@ -239,10 +239,10 @@ fun MaxSettingsScreen(
                     maxOrdersChatId = it
                     isModified = true
                 },
-                label = { Text("ID чата Заказов (MAX)") },
+                label = { Text("Дополнительный чат заказов (MAX)") },
                 placeholder = { Text("ID чата в MAX для заказов") },
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Определится автоматически при команде СТАРТ в чате MAX или укажите вручную") }
+                supportingText = { Text("Для автоматической привязки отправьте СТАРТ в каждом чате заказов") }
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -253,10 +253,10 @@ fun MaxSettingsScreen(
                     maxSupplyChatId = it
                     isModified = true
                 },
-                label = { Text("ID чата Поставок (MAX)") },
+                label = { Text("Дополнительный чат поставок (MAX)") },
                 placeholder = { Text("ID чата в MAX для стикеров и QR-кодов") },
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Определится автоматически при команде ПОСТАВКА в чате MAX или укажите вручную") }
+                supportingText = { Text("Для автоматической привязки отправьте ПОСТАВКА в каждом чате документов") }
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -302,8 +302,8 @@ fun MaxSettingsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "• Chat ID и ID подчатов можно указать вручную выше или определить автоматически\n" +
-                                "• Команда СТАРТ в чате MAX активирует бота и привязывает заказы и поставки WB к текущему чату MAX\n" +
-                                "• Команда ПОСТАВКА в чате MAX перенаправляет стикеры, QR-коды и листы подбора в нужную тему MAX\n" +
+                                "• СТАРТ активирует бота и привязывает заказы WB, стикеры, QR-коды и листы подбора к текущему чату MAX\n" +
+                                "• ПОСТАВКА направляет стикеры, QR-коды и листы подбора в тему MAX, где отправлена команда\n" +
                                 "• Вы можете разделять рабочие каналы для логистов и упаковщиков в MAX",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -443,6 +443,7 @@ fun MaxSettingsScreen(
                 TextButton(
                     onClick = {
                         preferencesManager.setMaxBotToken("")
+                        preferencesManager.clearMaxChatBindings()
                         preferencesManager.setMaxOrdersChatId("")
                         preferencesManager.setMaxSupplyChatId("")
                         preferencesManager.setMaxOrdersThreadId(0)

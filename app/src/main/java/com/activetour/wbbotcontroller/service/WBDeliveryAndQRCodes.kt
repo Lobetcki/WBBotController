@@ -2,7 +2,7 @@ package com.activetour.wbbotcontroller.service
 
 import android.content.Context
 import android.util.Base64
-import android.util.Log
+import com.activetour.wbbotcontroller.utils.AppLog as Log
 import com.activetour.wbbotcontroller.model.StickerForOrder
 import com.activetour.wbbotcontroller.model.WBOrder
 import com.activetour.wbbotcontroller.utils.PreferencesManager
@@ -368,8 +368,8 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     /**
      * Добавить количество грузомест в поставку с детализацией ошибки
      */
-    suspend fun addCargoLocations(supplyId: String): DeliveryResult = withContext(Dispatchers.IO) {
-        val numberCargoSpaces = prefs.getNumberCargoSpaces()
+    suspend fun addCargoLocations(supplyId: String, cargoCount: Int? = null): DeliveryResult = withContext(Dispatchers.IO) {
+        val numberCargoSpaces = cargoCount ?: prefs.getNumberCargoSpaces()
         if (numberCargoSpaces < 1) return@withContext DeliveryResult(false, "Количество грузомест меньше 1")
         val token = prefs.getWbApiToken()
         if (token.isBlank()) return@withContext DeliveryResult(false, "WB API токен не настроен")
