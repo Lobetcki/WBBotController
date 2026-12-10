@@ -116,7 +116,10 @@ class MaxBotService : Service() {
                     val threadId = msg.get("thread_id")?.asInt ?: 0
 
                     preferencesManager.markMaxTopicSupport(chatId, threadId)
-                    handleChatAction(chatId, threadId) { handleMaxMessage(chatId, text, threadId) }
+                    val title = msg.get("chat_title")?.takeIf { it.isJsonPrimitive }?.asString
+                    val sender = msg.get("sender")?.takeIf { it.isJsonObject }?.asJsonObject
+                        ?.get("user_id")?.takeIf { it.isJsonPrimitive }?.asString
+                    handleChatAction(chatId, threadId) { handleMaxMessage(chatId, text, threadId, title, sender) }
                 } else if (updateObj.has("callback")) {
                     val cb = updateObj.getAsJsonObject("callback")
                     val chatId = cb.get("chat_id").asString
@@ -148,39 +151,33 @@ class MaxBotService : Service() {
         sendMaxMessage(chatId, "⚠️ $message", threadId)
     }
 
-    private suspend fun handleMaxMessage(chatId: String, text: String, threadId: Int) {
+    private fun isApprovedTopic(chatId: String, threadId: Int) =
+        preferencesManager.isOrderTopic(true, chatId, threadId) ||
+            preferencesManager.isSupplyTopic(true, chatId, threadId)
+
+    private suspend fun handleMaxMessage(chatId: String, text: String, threadId: Int, title: String?, sender: String?) {
         val cleanText = text.substringBefore("@").trim()
-
-        if (cleanText.equals("СТАРТ", ignoreCase = true) || cleanText.equals("/start", ignoreCase = true)) {
-            preferencesManager.registerMaxOrdersChat(chatId, threadId)
-            preferencesManager.registerMaxSupplyChat(chatId, threadId)
-            preferencesManager.setMaxBotEnabled(true)
-            Log.i(TAG, "MAX: ID чата $chatId сохранён в настройках, тема: $threadId.")
-
-            sendMaxMessage(
-                chatId,
-                "✅ *MAX Бот активирован в этом чате!*\nВ этот чат будут приходить заказы Wildberries, стикеры, QR-коды и листы подбора.",
-                threadId,
-                createMaxBotMenu(chatId, threadId)
-            )
+        val supplyRequest = text == "ПОСТАВКА"
+        val startRequest = cleanText.equals("СТАРТ", ignoreCase = true) || cleanText.equals("/start", ignoreCase = true)
+        if (startRequest || supplyRequest) {
+            if (supplyRequest && !preferencesManager.hasOrderChat(true, chatId) &&
+                !preferencesManager.hasSupplyChat(true, chatId)
+            ) {
+                sendMaxMessage(chatId, "Сначала отправьте СТАРТ и дождитесь подтверждения владельца.", threadId)
+                return
+            }
+            val request = PreferencesManager.ChatBindingRequest(chatId, threadId, supplyRequest, threadId > 0, title, sender)
+            if (preferencesManager.requestChatBinding(true, request)) {
+                Log.i(TAG, "Запрос привязки MAX. Чат $chatId, тема $threadId.")
+            }
+            sendMaxMessage(chatId, "Заявка отправлена. Владелец может подтвердить её в приложении.", threadId)
             return
         }
 
-        if (cleanText.equals("ПОСТАВКА", ignoreCase = true) || cleanText.equals("/start_supply", ignoreCase = true)) {
-            preferencesManager.registerMaxSupplyChat(chatId, threadId)
-
-            sendMaxMessage(
-                chatId,
-                "✅ *Подчат для ПОСТАВОК в MAX привязан!*\nСтикеры, QR-коды и листы подбора будут выводиться сюда.",
-                threadId,
-                createMaxBotMenu(chatId, threadId)
-            )
-            return
-        }
-
+        if (!isApprovedTopic(chatId, threadId)) return
         val origin = chatId to threadId
         val pendingSupply = pendingSupplies[origin]
-        if (pendingSupply != null) {
+        if (pendingSupply != null && preferencesManager.isSupplyTopic(true, chatId, threadId)) {
             val count = cleanText.toIntOrNull()
             when {
                 cleanText.equals("Отмена", ignoreCase = true) || cleanText.equals("/cancel", ignoreCase = true) -> {
@@ -224,6 +221,7 @@ class MaxBotService : Service() {
     }
 
     private suspend fun handleMaxCallback(chatId: String, payload: String, threadId: Int) {
+        if (!isApprovedTopic(chatId, threadId)) return
         if (payload.startsWith("select_supply:")) {
             prepareSupply(chatId, threadId, payload.removePrefix("select_supply:"))
             return
@@ -253,7 +251,7 @@ class MaxBotService : Service() {
         val ordersThread = preferencesManager.getMaxOrdersChats()[chatId]
         val supplyThread = preferencesManager.getMaxSupplyChats()[chatId]
         return buildList {
-            if (ordersThread == threadId || supplyThread != threadId) {
+            if (ordersThread == threadId) {
                 add(listOf(MaxButton("🔍 Проверить заказы", "cmd_check")))
             }
             if (supplyThread == threadId) {
@@ -268,6 +266,7 @@ class MaxBotService : Service() {
     }
 
     private suspend fun checkAndNotifyAboutOrders(chatId: String? = null, threadId: Int = 0) {
+        if (chatId != null && !preferencesManager.isOrderTopic(true, chatId, threadId)) return
         try {
             val orderChecker = WbOrderChecker(applicationContext)
             val newOrders = orderChecker.getNewOrders()
@@ -310,6 +309,7 @@ class MaxBotService : Service() {
     }
 
     private suspend fun selectSupply(chatId: String, threadId: Int, forDelivery: Boolean) {
+        if (!preferencesManager.isSupplyTopic(true, chatId, threadId)) return
         val supplies = WbSupplyChecker(applicationContext).getActiveSupplies(failOnError = true)
         val action = if (forDelivery) "передачи в доставку" else "формирования"
         when (supplies.size) {
@@ -328,11 +328,13 @@ class MaxBotService : Service() {
     }
 
     private suspend fun prepareSupply(chatId: String, threadId: Int, supplyId: String) {
+        if (!preferencesManager.isSupplyTopic(true, chatId, threadId)) return
         pendingSupplies[chatId to threadId] = supplyId
         sendMaxMessage(chatId, "Поставка $supplyId. Укажите количество коробок числом больше 0 или отправьте «Отмена».", threadId)
     }
 
     private suspend fun sendToDeliveryAndGetQRCodes(chatId: String, threadId: Int, activeSupply: String, cargoSpaces: Int) {
+        if (!preferencesManager.isSupplyTopic(true, chatId, threadId)) return
         var incomplete = false
         var uploadFailed = false
         val broadcast = ChatBroadcast(preferencesManager)
@@ -410,6 +412,7 @@ class MaxBotService : Service() {
     }
 
     private suspend fun deliverActiveSupply(chatId: String, threadId: Int, activeSupply: String) {
+        if (!preferencesManager.isSupplyTopic(true, chatId, threadId)) return
         val supplyChecker = WbSupplyChecker(applicationContext)
         if (activeSupply !in supplyChecker.getActiveSupplies(failOnError = true)) {
             commandFailure(chatId, threadId, "Выбранная поставка уже не активна. Выберите другую.")

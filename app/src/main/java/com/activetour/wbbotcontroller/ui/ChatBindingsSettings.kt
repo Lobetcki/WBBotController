@@ -34,9 +34,11 @@ private data class ChatBinding(
 internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
     var bindings by remember { mutableStateOf(emptyList<ChatBinding>()) }
     var chatToRemove by remember { mutableStateOf<String?>(null) }
+    var requests by remember { mutableStateOf(emptyList<PreferencesManager.ChatBindingRequest>()) }
 
     DisposableEffect(prefs, isMax) {
         val unregister = prefs.observeChatBindings {
+            requests = prefs.getChatBindingRequests(isMax)
             val orders = if (isMax) prefs.getMaxOrdersChats()
                 else prefs.getOrdersChatIds().associateWith(prefs::getOrdersThreadId)
             val supplies = if (isMax) prefs.getMaxSupplyChats()
@@ -50,6 +52,28 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (requests.isNotEmpty()) {
+            Text("Заявки на привязку", style = MaterialTheme.typography.titleMedium)
+            for (request in requests) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        val title = request.title?.takeIf { it.isNotBlank() } ?: "Чат"
+                        val topic = if (request.topic > 0) "тема ${request.topic}" else "основной чат"
+                        Text("$title · ${request.chatId} · $topic")
+                        request.sender?.let { Text("Отправитель: $it") }
+                        Text(if (request.supplyOnly) "Перенос документов поставок" else "Заказы и документы поставок")
+                        val canApprove = !request.supplyOnly || prefs.hasOrderChat(isMax, request.chatId) ||
+                            prefs.hasSupplyChat(isMax, request.chatId)
+                        TextButton(enabled = canApprove, onClick = { prefs.approveChatBindingRequest(isMax, request) }) {
+                            Text("Подтвердить")
+                        }
+                        TextButton(onClick = { prefs.dismissChatBindingRequest(isMax, request) }) {
+                            Text("Отклонить")
+                        }
+                    }
+                }
+            }
+        }
         Text("Привязанные чаты", style = MaterialTheme.typography.titleMedium)
         if (bindings.isEmpty()) {
             Text("Отправьте «СТАРТ» боту в чате, который нужно добавить.")
@@ -62,7 +86,9 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Чат $chatId", style = MaterialTheme.typography.titleSmall)
+                        val title = prefs.getChatTitle(isMax, chatId)
+                        Text(if (title == null) "Чат $chatId" else "$title · $chatId",
+                            style = MaterialTheme.typography.titleSmall)
                         if (binding.supportsTopics) {
                             TopicField("ID темы заказов", binding.ordersTopic) { topic ->
                                 if (isMax) prefs.registerMaxOrdersChat(chatId, topic)
@@ -75,6 +101,16 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
                         } else {
                             if (binding.ordersTopic != null) Text("Заказы → основной чат")
                             if (binding.supplyTopic != null) Text("Поставки → основной чат")
+                        }
+                        if (binding.ordersTopic != null) {
+                            TextButton(onClick = { prefs.removeChatRole(isMax, chatId, supply = false) }) {
+                                Text("Отключить рассылку заказов")
+                            }
+                        }
+                        if (binding.supplyTopic != null) {
+                            TextButton(onClick = { prefs.removeChatRole(isMax, chatId, supply = true) }) {
+                                Text("Отключить рассылку поставок")
+                            }
                         }
                         TextButton(onClick = { chatToRemove = chatId }) { Text("Удалить чат") }
                     }

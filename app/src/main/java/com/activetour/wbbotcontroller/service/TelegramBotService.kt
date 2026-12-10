@@ -44,10 +44,8 @@ import org.telegram.telegrambots.meta.api.objects.Update
 import org.telegram.telegrambots.meta.api.objects.commands.BotCommand
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException
 import java.io.File
 import java.time.LocalDateTime
@@ -243,7 +241,14 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     /**
      * Автоматическая проверка заказов (отправка во все чаты)
      */
+    private fun isSupplyTopic(target: ReplyTarget) =
+        preferencesManager.isSupplyTopic(false, target.chatId, target.threadId)
+
+    private fun isApprovedTopic(target: ReplyTarget) =
+        isSupplyTopic(target) || preferencesManager.isOrderTopic(false, target.chatId, target.threadId)
+
     private suspend fun checkAndNotifyAboutOrders(target: ReplyTarget? = null, fromApp: Boolean = false) {
+        if (target != null && !preferencesManager.isOrderTopic(false, target.chatId, target.threadId)) return
         Log.d(TAG, "========== checkAndNotifyAboutOrders: НАЧАЛО ==========")
 
         try {
@@ -364,6 +369,15 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      * Обработка входящих сообщений и кнопок от Telegram
      */
     override fun consume(update: Update) {
+        update.myChatMember?.let { membership ->
+            if (membership.newChatMember.status in setOf("left", "kicked")) {
+                val chatId = membership.chat.id.toString()
+                preferencesManager.removeChatId(chatId)
+                preferencesManager.getChatBindingRequests(false).filter { it.chatId == chatId }
+                    .forEach { preferencesManager.dismissChatBindingRequest(false, it) }
+            }
+            return
+        }
         var origin: ReplyTarget? = null
         try {
             // 1. Обработка нажатий на инлайн-кнопки (CallbackQuery)
@@ -387,6 +401,11 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 } catch (e: Exception) {
                     Log.e(TAG, "Ошибка ответа на callbackQuery: ${e.message}")
                 }
+
+                if (!isApprovedTopic(target)) return
+                val supplyAction = callbackData == "cmd_supply" || callbackData == "cmd_deliver" ||
+                    callbackData.startsWith("cmd_select_supply_") || callbackData.startsWith("cmd_deliver_supply_")
+                if (supplyAction && !isSupplyTopic(target)) return
 
                 // Удаляем предыдущее сообщение с кнопками меню после нажатия
                 deleteMessage(chatId, callbackQuery.message.messageId)
@@ -460,8 +479,8 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         val targetThread = threadId ?: 0
                         sendMessage(chatId, buildString {
                             appendLine("🤖 *Справка и меню управления:*")
-                            appendLine("• `СТАРТ` — активировать бота (заказы и материалы поставок по умолчанию выводятся сюда)")
-                            appendLine("• `ПОСТАВКА` — перенаправить вывод листов подбора, стикеров и QR-кодов в этот подчат")
+                            appendLine("• `СТАРТ` — запросить подключение заказов и документов")
+                            appendLine("• `ПОСТАВКА` — запросить перенос документов в эту тему")
 //                            appendLine("• `Жиган проверь` — запустить мгновенную проверку заказов")
 //                            appendLine("• `Жиган поставка` — сформировать поставку, получить лист подбора, стикеры в PDF и QR-коды")
 //                            appendLine("• `Жиган в доставку` — передать активную поставку в статус 'В доставке'")
@@ -487,70 +506,34 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 val target = ReplyTarget(chatId, threadId ?: 0)
                 origin = target
 
-                // Обработка стартовых команд
-                if (text.equals("ПОСТАВКА", ignoreCase = true)
-                    || text.equals("/start_supply", ignoreCase = true)
-                ) {
-
-                    val currentThread = threadId ?: 0
-                    preferencesManager.setTelegramTopicSupport(chatId, currentThread > 0 || update.message.chat.isForum == true)
-                    preferencesManager.setSupplyThreadId(chatId, currentThread)
-                    addChat(chatId)
-
-                    sendMessage(chatId, buildString {
-                        appendLine("✅ *Подчат для ПОСТАВОК перепривязан!*")
-                        appendLine("📌 Теперь листы подбора, стикеры в PDF и QR-коды по команде `поставка` будут выводиться в этот подчат.")
-                        appendLine("📌 Сообщения о заказах продолжат приходить в основной подчат/чат.")
-                    }, currentThread, createMenuLauncherKeyboard())
-
-                    sendMessage(chatId, "Меню", currentThread, createBotMenuKeyboard(chatId, currentThread))
-                    return
-                }
-
-                if (text.equals("СТАРТ", ignoreCase = true)
-                    || text.equals("СТАРТ ЗАКАЗЫ", ignoreCase = true)
-                    || text.equals("/start", ignoreCase = true)
-                ) {
-
-                    val currentThread = threadId ?: 0
-                    if (!preferencesManager.registerTelegramChat(chatId, currentThread)) {
-                        commandFailure("Не удалось сохранить ID чата Telegram $chatId.", target)
+                val supplyRequest = rawText == "ПОСТАВКА"
+                val startRequest = text.equals("СТАРТ", ignoreCase = true) ||
+                    text.equals("СТАРТ ЗАКАЗЫ", ignoreCase = true) || text.equals("/start", ignoreCase = true)
+                if (startRequest || supplyRequest) {
+                    if (supplyRequest && !preferencesManager.hasOrderChat(false, chatId) &&
+                        !preferencesManager.hasSupplyChat(false, chatId)
+                    ) {
+                        reply(target, "Сначала отправьте СТАРТ и дождитесь подтверждения владельца.")
                         return
                     }
-                    preferencesManager.setTelegramTopicSupport(chatId, currentThread > 0 || update.message.chat.isForum == true)
-                    val topic = if (currentThread > 0) currentThread.toString() else "основной чат"
-                    Log.i(TAG, "Telegram: ID чата $chatId записан, тема: $topic.")
-
-                    sendMessage(chatId, buildString {
-                        appendLine("✅ *Бот активирован!*")
-                        appendLine("ID чата: `$chatId`")
-                        appendLine("📌 В этот подчат/чат будут приходить рабочие сообщения (заказы, стикеры, QR-коды и листы подбора).")
-                        appendLine()
-                        appendLine("💡 *Для разделения:* если вы хотите получать стикеры и QR-коды в ДРУГОМ подчате, просто напишите команду `ПОСТАВКА` в том подчате.")
-                    }, currentThread, createMenuLauncherKeyboard())
-
-                    sendMessage(chatId, "Меню", currentThread, createBotMenuKeyboard(chatId, currentThread))
-
-                    serviceScope.launch {
-                        checkAndNotifyAboutOrders(target)
-                    }
-                    return
-                }
-
-                // Проверяем, активирован ли уже этот чат
-                if (!preferencesManager.getAllChatIds().contains(chatId)) {
-                    // Чат ещё не активирован – предлагаем запуск
-                    sendMessage(
-                        chatId,
-                        "⚠️ Чат ещё не активирован. Напишите `СТАРТ` для запуска бота.",
-                        threadId ?: 0
+                    val request = PreferencesManager.ChatBindingRequest(
+                        chatId, target.threadId, supplyRequest,
+                        target.threadId > 0 || update.message.chat.isForum == true,
+                        update.message.chat.title,
+                        update.message.from?.id?.toString()
                     )
+                    if (preferencesManager.requestChatBinding(false, request)) {
+                        Log.i(TAG, "Запрос привязки Telegram. Чат $chatId, тема ${target.threadId}.")
+                    }
+                    reply(target, "Заявка отправлена. Владелец может подтвердить её в приложении.")
                     return
                 }
+
+                if (!isApprovedTopic(target)) return
 
                 // --- Чат уже активирован – обрабатываем команды ---
                 val pendingSupplyId = pendingSupplies[target]
-                if (pendingSupplyId != null) {
+                if (pendingSupplyId != null && isSupplyTopic(target)) {
                     val trimmed = text.trim()
                     val targetThread = target.threadId
                     if (trimmed.equals("Отмена", ignoreCase = true) || trimmed.equals(
@@ -594,7 +577,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     }
 
                     text.contains("Сформировать поставку", ignoreCase = true)
-                            || text.contains("поставка", ignoreCase = true)
 //                            || text.contains("Жиган поставка", ignoreCase = true)
 //                            || text.contains("Жиган qr", ignoreCase = true)
 //                            || text.contains("Жиган стикеры", ignoreCase = true)
@@ -676,23 +658,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     }
 
     /**
-     * Добавляет чат в список автоматически
-     */
-    private fun addChat(chatId: String) {
-        if (chatId.isEmpty()) return
-        val botId = preferencesManager.getBotId()
-        if (botId.isNotEmpty() && chatId == botId) {
-            Log.d(TAG, "addChat: пропускаем ID бота ($chatId)")
-            return
-        }
-
-        if (!preferencesManager.getAllChatIds().contains(chatId)) {
-            preferencesManager.addChatId(chatId)
-            Log.d(TAG, "✅ Чат автоматически добавлен: $chatId")
-        }
-    }
-
-    /**
      * Регистрирует стандартные команды бота в Меню Telegram (кнопка [/])
      */
     private fun registerBotCommands() {
@@ -724,78 +689,25 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     }
 
     /**
-     * Создаёт одну компактную кнопку [📱 Меню] рядом с полем ввода текста в Telegram
-     */
-    private fun createMenuLauncherKeyboard(): ReplyKeyboardMarkup {
-        val row = KeyboardRow("📱 Меню")
-        return ReplyKeyboardMarkup.builder()
-            .keyboard(listOf(row))
-            .resizeKeyboard(true)
-            .isPersistent(true)
-            .build()
-    }
-
-    /**
      * Создаёт адаптивное меню с инлайн-кнопками в Telegram в зависимости от подчата/чата
      */
     private fun createBotMenuKeyboard(chatId: String, threadId: Int): InlineKeyboardMarkup {
-        val ordersChat = preferencesManager.getOrdersChatId()
-        val supplyChat = preferencesManager.getSupplyChatId()
-        val ordersThread = preferencesManager.getOrdersThreadId(chatId)
-        val supplyThread = preferencesManager.getSupplyThreadId(chatId)
-
-        val isSingleTarget = (ordersChat == supplyChat || supplyChat.isEmpty()) && (ordersThread == supplyThread || supplyThread == 0)
         val keyboardRows = mutableListOf<InlineKeyboardRow>()
-
-        if (isSingleTarget) {
-            keyboardRows.add(
-                InlineKeyboardRow(
-                    InlineKeyboardButton.builder().text("🔍 Проверить заказы").callbackData("cmd_check").build()
-                )
-            )
-            keyboardRows.add(
-                InlineKeyboardRow(
-                    InlineKeyboardButton.builder().text("📦 Сформировать поставку").callbackData("cmd_supply").build(),
-                    InlineKeyboardButton.builder().text("🚚 Передать в доставку").callbackData("cmd_deliver").build()
-
-                )
-            )
-            keyboardRows.add(
-                InlineKeyboardRow(
-                    InlineKeyboardButton.builder().text("📊 Статус").callbackData("cmd_status").build(),
-                    InlineKeyboardButton.builder().text("❓ Справка").callbackData("cmd_help").build()
-                )
-            )
-        } else {
-            val isSupplySubchat = (threadId == supplyThread || (threadId == 0 && chatId == supplyChat))
-
-            if (isSupplySubchat) {
-                keyboardRows.add(
-                    InlineKeyboardRow(
-                        InlineKeyboardButton.builder().text("📦 Сформировать поставку").callbackData("cmd_supply").build(),
-                        InlineKeyboardButton.builder().text("🚚 Передать в доставку").callbackData("cmd_deliver").build()
-                    )
-                )
-                keyboardRows.add(
-                    InlineKeyboardRow(
-                        InlineKeyboardButton.builder().text("📊 Статус").callbackData("cmd_status").build(),
-                        InlineKeyboardButton.builder().text("❓ Справка").callbackData("cmd_help").build()
-                    )
-                )
-            } else {
-                keyboardRows.add(
-                    InlineKeyboardRow(
-                        InlineKeyboardButton.builder().text("🔍 Проверить заказы").callbackData("cmd_check").build()
-                    )
-                )
-                keyboardRows.add(
-                    InlineKeyboardRow(
-                        InlineKeyboardButton.builder().text("📊 Статус").callbackData("cmd_status").build(),
-                        InlineKeyboardButton.builder().text("❓ Справка").callbackData("cmd_help").build()
-                    )
-                )
-            }
+        if (preferencesManager.isOrderTopic(false, chatId, threadId)) {
+            keyboardRows.add(InlineKeyboardRow(
+                InlineKeyboardButton.builder().text("🔍 Проверить заказы").callbackData("cmd_check").build()
+            ))
         }
+        if (preferencesManager.isSupplyTopic(false, chatId, threadId)) {
+            keyboardRows.add(InlineKeyboardRow(
+                InlineKeyboardButton.builder().text("📦 Сформировать поставку").callbackData("cmd_supply").build(),
+                InlineKeyboardButton.builder().text("🚚 Передать в доставку").callbackData("cmd_deliver").build()
+            ))
+        }
+        keyboardRows.add(InlineKeyboardRow(
+            InlineKeyboardButton.builder().text("📊 Статус").callbackData("cmd_status").build(),
+            InlineKeyboardButton.builder().text("❓ Справка").callbackData("cmd_help").build()
+        ))
 
         // Кнопка Отмена для случайного нажатия
         keyboardRows.add(
@@ -832,6 +744,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      * Переводит активную поставку в статус 'В доставке' в WB API
      */
     private fun requestSupplySelection(target: ReplyTarget) {
+        if (!isSupplyTopic(target)) return
         val chatId = target.chatId
         val targetThread = target.threadId
         launchCommand(target, "Не удалось получить список поставок Wildberries.") {
@@ -859,6 +772,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     private suspend fun deliverActiveSupply(chatId: String, threadId: Int, supplyIdParam: String? = null) {
         val supplyChecker = WbSupplyChecker(applicationContext)
         val target = ReplyTarget(chatId, threadId)
+        if (!isSupplyTopic(target)) return
         val activeSupplies = supplyChecker.getActiveSupplies(failOnError = true)
 
         if (activeSupplies.isEmpty()) {
@@ -1068,6 +982,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      * Обработка запроса на получение стикеров и QR-кодов поставки
      */
     private suspend fun sendToDeliveryAndGetQRCodes(supplyIdParam: String? = null, target: ReplyTarget? = null, cargoCount: Int? = null) {
+        if (target != null && !isSupplyTopic(target)) return
         Log.d(TAG, "========== sendToDeliveryAndGetQRCodes: supplyId=$supplyIdParam ==========")
         var incomplete = false
         val broadcast = ChatBroadcast(preferencesManager)

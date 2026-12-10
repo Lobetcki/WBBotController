@@ -269,6 +269,94 @@ class PreferencesManager(context: Context) {
         return prefs.getBoolean(key, (ordersTopic ?: 0) > 0 || (supplyTopic ?: 0) > 0)
     }
 
+    data class ChatBindingRequest(
+        val chatId: String,
+        val topic: Int,
+        val supplyOnly: Boolean,
+        val supportsTopics: Boolean,
+        val title: String?,
+        val sender: String?
+    )
+
+    private fun requestPrefix(isMax: Boolean) = if (isMax) "max_binding_request_" else "telegram_binding_request_"
+
+    private fun requestKey(isMax: Boolean, request: ChatBindingRequest) =
+        "${requestPrefix(isMax)}${request.chatId}_${request.topic}_${request.supplyOnly}"
+
+    fun requestChatBinding(isMax: Boolean, request: ChatBindingRequest): Boolean {
+        val key = requestKey(isMax, request)
+        if (prefs.contains(key)) return false
+        prefs.edit().putString(key, com.google.gson.Gson().toJson(request)).apply()
+        return true
+    }
+
+    fun getChatBindingRequests(isMax: Boolean): List<ChatBindingRequest> {
+        val gson = com.google.gson.Gson()
+        return prefs.all.filterKeys { it.startsWith(requestPrefix(isMax)) }.values.mapNotNull { value ->
+            (value as? String)?.let { gson.fromJson(it, ChatBindingRequest::class.java) }
+        }.sortedWith(compareBy({ it.chatId }, { it.topic }, { it.supplyOnly }))
+    }
+
+    fun dismissChatBindingRequest(isMax: Boolean, request: ChatBindingRequest) {
+        prefs.edit().remove(requestKey(isMax, request)).apply()
+    }
+
+    fun approveChatBindingRequest(isMax: Boolean, request: ChatBindingRequest): Boolean {
+        if (!prefs.contains(requestKey(isMax, request))) return false
+        val (chatId, topic, supplyOnly) = request
+        if (supplyOnly && !hasOrderChat(isMax, chatId) && !hasSupplyChat(isMax, chatId)) return false
+        if (isMax) {
+            if (!supplyOnly) registerMaxOrdersChat(chatId, topic)
+            registerMaxSupplyChat(chatId, topic)
+            markMaxTopicSupport(chatId, topic)
+        } else {
+            if (supplyOnly) setSupplyThreadId(chatId, topic)
+            else if (!registerTelegramChat(chatId, topic)) return false
+            setTelegramTopicSupport(chatId, request.supportsTopics)
+        }
+        request.title?.takeIf { it.isNotBlank() }?.let {
+            prefs.edit().putString("chat_title_${isMax}_$chatId", it).apply()
+        }
+        dismissChatBindingRequest(isMax, request)
+        return true
+    }
+
+    fun getChatTitle(isMax: Boolean, chatId: String): String? =
+        prefs.getString("chat_title_${isMax}_$chatId", null)
+
+    fun hasOrderChat(isMax: Boolean, chatId: String): Boolean =
+        if (isMax) chatId in getMaxOrdersChats() else chatId in getOrdersChatIds()
+
+    fun hasSupplyChat(isMax: Boolean, chatId: String): Boolean =
+        if (isMax) chatId in getMaxSupplyChats() else chatId in getSupplyChatIds()
+
+    fun isOrderTopic(isMax: Boolean, chatId: String, topic: Int): Boolean =
+        if (isMax) getMaxOrdersChats()[chatId] == topic
+        else hasOrderChat(false, chatId) && getOrdersThreadId(chatId) == topic
+
+    fun isSupplyTopic(isMax: Boolean, chatId: String, topic: Int): Boolean =
+        if (isMax) getMaxSupplyChats()[chatId] == topic
+        else hasSupplyChat(false, chatId) && getSupplyThreadId(chatId) == topic
+
+    fun removeChatRole(isMax: Boolean, chatId: String, supply: Boolean) {
+        if (isMax) {
+            val key = if (supply) "max_supply_chats" else "max_orders_chats"
+            val legacyId = if (supply) getMaxSupplyChatId() else getMaxOrdersChatId()
+            val retained = getRegisteredMaxChats(key) - chatId
+            val editor = prefs.edit().putStringSet(key, retained.map { (id, topic) -> "$id:$topic" }.toSet())
+            if (legacyId.trim() == chatId) {
+                val role = if (supply) "supply" else "orders"
+                editor.remove("max_${role}_chat_id").remove("max_${role}_thread_id")
+            }
+            editor.apply()
+        } else {
+            val role = if (supply) "supply" else "orders"
+            val retained = (if (supply) getSupplyChatIds() else getOrdersChatIds()) - chatId
+            prefs.edit().putStringSet("${role}_chat_ids", retained)
+                .remove("${role}_thread_id_$chatId").apply()
+        }
+    }
+
     fun observeChatBindings(onChange: () -> Unit): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
         prefs.registerOnSharedPreferenceChangeListener(listener)
