@@ -2,6 +2,7 @@ package com.activetour.wbbotcontroller
 
 import android.os.Bundle
 import com.activetour.wbbotcontroller.ui.ChatBindingsSettings
+import com.activetour.wbbotcontroller.ui.OtherPhonesBotWarning
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,9 +102,17 @@ fun TelegramSettingsScreen(
     var showUnsavedDialog by remember { mutableStateOf(false) }
     var showTokenInfoDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showOtherPhonesWarning by rememberSaveable { mutableStateOf(false) }
+    var leaveAfterWarning by rememberSaveable { mutableStateOf(false) }
     var saveSuccess by remember { mutableStateOf(false) }
 
-    fun saveAllSettings() {
+    fun saveAllSettings(exitAfterSave: Boolean = false) {
+        val newToken = botToken.trim()
+        val tokenChanged = newToken.isNotEmpty() && newToken != preferencesManager.getBotToken()
+        if (tokenChanged) {
+            leaveAfterWarning = exitAfterSave
+            showOtherPhonesWarning = true
+        }
         preferencesManager.setBotToken(botToken)
 
 
@@ -123,6 +133,7 @@ fun TelegramSettingsScreen(
             delay(2000)
             saveSuccess = false
         }
+        if (exitAfterSave && !tokenChanged) onBack()
     }
 
     fun handleBackPress() {
@@ -329,9 +340,8 @@ fun TelegramSettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        saveAllSettings()
                         showUnsavedDialog = false
-                        onBack()
+                        saveAllSettings(exitAfterSave = true)
                     }
                 ) {
                     Text("Сохранить и выйти")
@@ -348,6 +358,13 @@ fun TelegramSettingsScreen(
                 }
             }
         )
+    }
+
+    if (showOtherPhonesWarning) {
+        OtherPhonesBotWarning {
+            showOtherPhonesWarning = false
+            if (leaveAfterWarning) onBack()
+        }
     }
 
     if (showResetDialog) {
