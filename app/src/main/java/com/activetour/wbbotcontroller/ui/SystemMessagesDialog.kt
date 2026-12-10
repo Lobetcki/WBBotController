@@ -39,7 +39,7 @@ fun SystemMessagesDialog(onClose: () -> Unit) {
     var failure by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val formatter = remember {
-        DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(ZoneId.systemDefault())
+        DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())
     }
 
     LaunchedEffect(Unit) {
@@ -90,19 +90,17 @@ fun SystemMessagesDialog(onClose: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(visibleEntries, key = { it.id }) { entry ->
-                            val level = when (entry.priority) {
-                                Log.ERROR, Log.ASSERT -> "Ошибка"
-                                Log.WARN -> "Предупреждение"
-                                Log.INFO -> "Информация"
-                                else -> "Диагностика"
-                            }
                             Text(
-                                "${formatter.format(Instant.ofEpochMilli(entry.time))} · $level · ${entry.tag}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (entry.priority >= Log.ERROR) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                entry.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (entry.priority >= Log.WARN) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurface
                             )
-                            Text(entry.message, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                formatter.format(Instant.ofEpochMilli(entry.time)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             HorizontalDivider()
                         }
                     }

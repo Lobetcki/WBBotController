@@ -7,6 +7,8 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.activetour.wbbotcontroller.service.TelegramBotService
 import com.activetour.wbbotcontroller.utils.PreferencesManager
+import com.activetour.wbbotcontroller.utils.SystemJournal
+import com.activetour.wbbotcontroller.utils.UserJournalMessage
 
 class CheckOrdersWorker(
     context: Context,
@@ -46,6 +48,7 @@ class CheckOrdersWorker(
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка при проверке заказов: ${e.message}", e)
             PreferencesManager(applicationContext).reportBotError("Не удалось запустить фоновую проверку заказов.")
+            SystemJournal.publish(UserJournalMessage.AUTO_CHECK_FAILED)
             Result.retry()
         }
     }

@@ -20,6 +20,7 @@ import com.activetour.wbbotcontroller.MainActivity
 import com.activetour.wbbotcontroller.model.WBOrder
 import com.activetour.wbbotcontroller.utils.PreferencesManager
 import com.activetour.wbbotcontroller.utils.SystemJournal
+import com.activetour.wbbotcontroller.utils.UserJournalMessage as Notice
 import com.activetour.wbbotcontroller.worker.CheckOrdersWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +85,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             preferencesManager.setBotEnabled(false)
             stopSelf()
             Log.i(TAG, "Токен Telegram изменён. Нажмите «Включить бот», чтобы подключить нового бота.")
+            SystemJournal.publish(Notice.TELEGRAM_TOKEN_CHANGED)
         }
     }
 
@@ -93,12 +95,12 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         sendMessage(target.chatId, message, target.threadId)
     }
 
-    private fun commandFailure(message: String, target: ReplyTarget? = null) {
-        reportError(message)
+    private fun commandFailure(message: String, target: ReplyTarget?, notice: Notice) {
+        reportError(message, notice)
         target?.let { reply(it, "⚠️ $message") }
     }
 
-    private fun launchCommand(target: ReplyTarget, failureMessage: String, operation: suspend () -> Unit) {
+    private fun launchCommand(target: ReplyTarget, failureMessage: String, notice: Notice, operation: suspend () -> Unit) {
         serviceScope.launch {
             try {
                 operation()
@@ -106,13 +108,14 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, failureMessage, e)
-                commandFailure(failureMessage, target)
+                commandFailure(failureMessage, target, notice)
             }
         }
     }
 
-    private fun reportError(message: String) {
+    private fun reportError(message: String, notice: Notice) {
         preferencesManager.reportBotError(message)
+        SystemJournal.publish(notice)
     }
 
     private fun startBot() {
@@ -122,7 +125,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             val token = preferencesManager.getBotToken()
             if (token.isEmpty()) {
                 Log.e(TAG, "❌ startBot: токен ПУСТ!")
-                reportError("Токен Telegram-бота не настроен.")
+                reportError("Токен Telegram-бота не настроен.", Notice.TELEGRAM_TOKEN_MISSING)
                 stopSelf()
                 return
             }
@@ -151,10 +154,12 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     if (updated) {
                         val message = "Приложение, обслуживающее бота, обновлено."
                         Log.i(TAG, message)
+                        SystemJournal.publish(Notice.APP_UPDATED)
                         sendBotStatusToBoundChats(message)
                         preferencesManager.markAppUpdateAnnounced(packageInfo.lastUpdateTime)
                     } else {
                         Log.i(TAG, "Бот запущен")
+                        SystemJournal.publish(Notice.BOT_STARTED)
                         showAndroidNotification("Бот запущен", "Telegram-бот подключён.")
                         sendBotStatusToBoundChats("Бот запущен")
                     }
@@ -187,14 +192,14 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
 
 
-                    reportError("Не удалось запустить Telegram-бота. Проверьте токен и подключение к интернету.")
+                    reportError("Не удалось запустить Telegram-бота. Проверьте токен и подключение к интернету.", Notice.START_FAILED)
                     stopSelf()
                 }
             }
 
         } catch (e: Exception) {
             Log.e(TAG, "❌ startBot: ОШИБКА вне корутины!", e)
-            reportError("Не удалось запустить Telegram-бота.")
+            reportError("Не удалось запустить Telegram-бота.", Notice.START_FAILED)
             stopSelf()
         }
 
@@ -232,7 +237,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
         } catch (e: Exception) {
             Log.e(TAG, "❌ startPeriodicCheck: ОШИБКА!", e)
-            reportError("Не удалось запланировать автоматическую проверку заказов.")
+            reportError("Не удалось запланировать автоматическую проверку заказов.", Notice.AUTO_CHECK_FAILED)
         }
 
         Log.d(TAG, "---------- startPeriodicCheck: КОНЕЦ ----------")
@@ -260,6 +265,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             if (newOrders.isEmpty()) {
                 if (target != null) reply(target, "Новых заказов нет.")
                 else if (fromApp) Log.i(TAG, "Новых заказов нет.")
+                if (target != null || fromApp) SystemJournal.publish(Notice.NO_ORDERS)
                 Log.d(TAG, "checkAndNotifyAboutOrders: новых заказов нет")
                 return
             }
@@ -268,6 +274,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             if (actualNewOrders.isEmpty()) {
                 if (target != null) reply(target, "Новых заказов нет.")
                 else if (fromApp) Log.i(TAG, "Новых заказов нет.")
+                if (target != null || fromApp) SystemJournal.publish(Notice.NO_ORDERS)
                 Log.d(TAG, "checkAndNotifyAboutOrders: новых заказов после фильтрации нет")
                 return
             }
@@ -293,7 +300,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "❌ checkAndNotifyAboutOrders: ОШИБКА!", e)
-            commandFailure("Не удалось проверить заказы Wildberries.", target)
+            commandFailure("Не удалось проверить заказы Wildberries.", target, Notice.ORDER_CHECK_FAILED)
         }
 
         Log.d(TAG, "========== checkAndNotifyAboutOrders: КОНЕЦ ==========")
@@ -323,7 +330,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 supplyId = supplyChecker.createSupply(supplyName)
 
                 if (supplyId == null) {
-                    commandFailure("Не удалось создать поставку в Wildberries.", target)
+                    commandFailure("Не удалось создать поставку в Wildberries.", target, Notice.SUPPLY_CREATE_FAILED)
                     return false
                 }
             }
@@ -341,7 +348,14 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 }
                 // ✅ Отправляем в тему Заказов
                 val telegramSent = sendOrdersMessageToAllChats(message)
-                val maxSent = ChatBroadcast(preferencesManager).sendMaxOrders(message)
+                val broadcast = ChatBroadcast(preferencesManager)
+                val maxSent = broadcast.sendMaxOrders(message)
+                SystemJournal.publish(Notice.ORDERS_ADDED)
+                SystemJournal.publish(when {
+                    broadcast.telegramOrders.isEmpty() && broadcast.maxOrders.isEmpty() -> Notice.ORDER_CHAT_MISSING
+                    telegramSent && maxSent -> Notice.ORDERS_SENT
+                    else -> Notice.ORDERS_NOT_SENT
+                })
                 if (target != null) {
                     if (!telegramSent || !maxSent) {
                         reply(target, "⚠️ Заказы добавлены в поставку, но рассылка дошла не до всех чатов. Подробности в журнале приложения.")
@@ -353,14 +367,14 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 }
                 return true
             } else {
-                commandFailure("Ошибка при добавлении заказов в поставку", target)
+                commandFailure("Ошибка при добавлении заказов в поставку", target, Notice.ADD_ORDERS_FAILED)
             }
 
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "❌ processSupplyAndAddOrders: ОШИБКА!", e)
-            commandFailure("Ошибка при обработке поставки", target)
+            commandFailure("Ошибка при обработке поставки", target, Notice.SUPPLY_FAILED)
         }
         return false
     }
@@ -423,7 +437,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 if (callbackData.startsWith("cmd_deliver_supply_")) {
                     val sId = callbackData.removePrefix("cmd_deliver_supply_")
                     val targetThread = target.threadId
-                    launchCommand(target, "Не удалось передать поставку в доставку. Проверьте её статус перед повтором.") {
+                    launchCommand(target, "Не удалось передать поставку в доставку. Проверьте её статус перед повтором.", Notice.DELIVERY_FAILED) {
                         deliverActiveSupply(chatId, targetThread, sId)
                     }
                     return
@@ -441,13 +455,13 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
                     "cmd_deliver" -> {
                         val targetThread = target.threadId
-                        launchCommand(target, "Не удалось получить список поставок Wildberries. Обратитесь к владельцу бота.") {
+                        launchCommand(target, "Не удалось получить список поставок Wildberries. Обратитесь к владельцу бота.", Notice.SUPPLY_LIST_FAILED) {
                             val supplyChecker = WbSupplyChecker(applicationContext)
                             val activeSupplies = supplyChecker.getActiveSupplies(failOnError = true)
 
                             if (activeSupplies.isEmpty()) {
                                 preferencesManager.resetSupplyNumbersIfAllDelivered(0)
-                                commandFailure("Нет активной поставки для передачи в доставку.", target)
+                                commandFailure("Нет активной поставки для передачи в доставку.", target, Notice.SUPPLY_NOT_FOUND)
                             } else if (activeSupplies.size == 1) {
                                 deliverActiveSupply(chatId, targetThread, activeSupplies.first())
                             } else {
@@ -524,6 +538,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     )
                     if (preferencesManager.requestChatBinding(false, request)) {
                         Log.i(TAG, "Запрос привязки Telegram. Чат $chatId, тема ${target.threadId}.")
+                        SystemJournal.publish(Notice.BINDING_REQUEST)
                     }
                     reply(target, "Заявка отправлена. Владелец может подтвердить её в приложении.")
                     return
@@ -555,6 +570,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         }
                         return
                     } else {
+                        SystemJournal.publish(Notice.BOX_COUNT_REQUIRED)
                         sendMessage(
                             chatId,
                             "⚠️ *Пожалуйста, укажите количество коробок числом больше 0* или отправьте *Отмена*.",
@@ -593,7 +609,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                             || text.equals("/deliver", ignoreCase = true) -> {
 
                         val targetThread = target.threadId
-                        launchCommand(target, "Не удалось передать поставку в доставку. Проверьте её статус перед повтором.") {
+                        launchCommand(target, "Не удалось передать поставку в доставку. Проверьте её статус перед повтором.", Notice.DELIVERY_FAILED) {
                             deliverActiveSupply(chatId, targetThread)
                         }
                     }
@@ -636,7 +652,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             }
         } catch (e: Exception) {
             Log.e(TAG, "❌ consume: ОШИБКА!", e)
-            commandFailure("Не удалось обработать команду. Откройте меню и повторите действие.", origin)
+            commandFailure("Не удалось обработать команду. Откройте меню и повторите действие.", origin, Notice.COMMAND_FAILED)
         }
     }
 
@@ -747,12 +763,12 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         if (!isSupplyTopic(target)) return
         val chatId = target.chatId
         val targetThread = target.threadId
-        launchCommand(target, "Не удалось получить список поставок Wildberries.") {
+        launchCommand(target, "Не удалось получить список поставок Wildberries.", Notice.SUPPLY_LIST_FAILED) {
             val supplyChecker = WbSupplyChecker(applicationContext)
             val activeSupplies = supplyChecker.getActiveSupplies(failOnError = true)
 
             if (activeSupplies.isEmpty()) {
-                commandFailure("Нет активной поставки для формирования.", target)
+                commandFailure("Нет активной поставки для формирования.", target, Notice.SUPPLY_NOT_FOUND)
             } else if (activeSupplies.size == 1) {
                 val sId = activeSupplies.first()
                 pendingSupplies[target] = sId
@@ -777,12 +793,12 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
         if (activeSupplies.isEmpty()) {
             preferencesManager.resetSupplyNumbersIfAllDelivered(0)
-            commandFailure("Нет активной поставки для передачи в доставку.", target)
+            commandFailure("Нет активной поставки для передачи в доставку.", target, Notice.SUPPLY_NOT_FOUND)
             return
         }
 
         if (supplyIdParam != null && supplyIdParam !in activeSupplies) {
-            commandFailure("Выбранная поставка уже не активна. Откройте меню и выберите другую.", target)
+            commandFailure("Выбранная поставка уже не активна. Откройте меню и выберите другую.", target, Notice.SUPPLY_NO_LONGER_ACTIVE)
             return
         }
         if (supplyIdParam == null && activeSupplies.size > 1) {
@@ -814,10 +830,12 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             }
             val message = "✅ Поставка №${supplyNum} (`$activeSupply`) успешно переведена в статус 'В доставке'!$resetMsg"
             reply(target, message)
+            SystemJournal.publish(Notice.SUPPLY_DELIVERED)
         } else {
             commandFailure(
                 result.userMessage ?: "Не удалось передать поставку №$supplyNum в доставку. Проверьте её статус перед повтором.",
-                target
+                target,
+                result.journalNotice ?: Notice.DELIVERY_FAILED
             )
         }
     }
@@ -874,26 +892,26 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             } catch (e: TelegramApiException) {
                 if (generateSequence<Throwable>(e) { it.cause }.any { it is java.net.SocketTimeoutException }) {
                     Log.e(TAG, "Telegram не подтвердил отправку в чат $chatId, тема $messageThreadId.", e)
-                    reportError("Telegram не ответил вовремя. Проверьте чат $chatId, сообщение могло быть доставлено.")
+                    reportError("Telegram не ответил вовремя. Проверьте чат $chatId, сообщение могло быть доставлено.", Notice.CHAT_TIMEOUT)
                 } else if (e.message?.contains(
                         "message thread not found",
                         ignoreCase = true
                     ) == true
                 ) {
-                    reportError("Тема $messageThreadId в чате $chatId недоступна. Проверьте привязку темы.")
+                    reportError("Тема $messageThreadId в чате $chatId недоступна. Проверьте привязку темы.", Notice.CHAT_TOPIC_UNAVAILABLE)
                 } else if (e.message?.contains("bot can't send messages") == true ||
                     e.message?.contains("Forbidden") == true
                 ) {
                     Log.w(TAG, "⚠️ Бот не может отправлять в $chatId")
-                    reportError("Telegram запретил отправку сообщений в чат $chatId. Проверьте доступ бота.")
+                    reportError("Telegram запретил отправку сообщений в чат $chatId. Проверьте доступ бота.", Notice.CHAT_ACCESS_DENIED)
                 } else {
                     Log.e(TAG, "❌ ошибка в $chatId", e)
-                    reportError("Не удалось отправить сообщение в чат $chatId.")
+                    reportError("Не удалось отправить сообщение в чат $chatId.", Notice.CHAT_SEND_FAILED)
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "❌ ошибка при создании сообщения", e)
-            reportError("Не удалось подготовить сообщение для чата $chatId.")
+            reportError("Не удалось подготовить сообщение для чата $chatId.", Notice.CHAT_SEND_FAILED)
         }
         return false
     }
@@ -986,21 +1004,21 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         Log.d(TAG, "========== sendToDeliveryAndGetQRCodes: supplyId=$supplyIdParam ==========")
         var incomplete = false
         val broadcast = ChatBroadcast(preferencesManager)
-        fun notifyFailure(message: String) {
+        fun notifyFailure(message: String, notice: Notice) {
             incomplete = true
-            commandFailure(message, target)
+            commandFailure(message, target, notice)
         }
 
         try {
             if (broadcast.telegramSupplies.isEmpty() && broadcast.maxSupplies.isEmpty()) {
-                notifyFailure("Чаты для документов поставки не настроены.")
+                notifyFailure("Чаты для документов поставки не настроены.", Notice.DOCUMENT_CHAT_MISSING)
                 return
             }
             val supplyChecker = WbSupplyChecker(applicationContext)
             val targetSupplyId = supplyIdParam ?: supplyChecker.getLastActiveSupply(failOnError = target != null)
 
             if (targetSupplyId == null) {
-                notifyFailure("Активной поставки для обработки не найдено!")
+                notifyFailure("Активной поставки для обработки не найдено!", Notice.SUPPLY_NOT_FOUND)
                 return
             }
 
@@ -1017,7 +1035,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             // 1. Добавляем грузоместа
             val addCargoResult = delivery.addCargoLocations(targetSupplyId, cargoCount)
             if (!addCargoResult.success) {
-                notifyFailure("Не удалось добавить грузоместа для поставки №$supplyNum ($targetSupplyId).")
+                notifyFailure("Не удалось добавить грузоместа для поставки №$supplyNum ($targetSupplyId).", Notice.BOXES_NOT_ADDED)
             }
 
             // 2. Получаем и отправляем QR-код самой поставки (на коробку/паллету) в формате PDF отдельным файлом
@@ -1046,7 +1064,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     try { it.delete() } catch (_: Exception) {}
                 }
             } else {
-                notifyFailure("Не удалось получить QR-код поставки №$supplyNum ($targetSupplyId).")
+                notifyFailure("Не удалось получить QR-код поставки №$supplyNum ($targetSupplyId).", Notice.QR_FAILED)
             }
 
             // 3. Получаем и отправляем стикеры для заказов в поставке (в формате PDF отдельным файлом)
@@ -1074,7 +1092,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     }
                 }
             } else {
-                notifyFailure("Не найдено стикеров для заказов в поставке №$supplyNum ($targetSupplyId)")
+                notifyFailure("Не найдено стикеров для заказов в поставке №$supplyNum ($targetSupplyId)", Notice.STICKERS_FAILED)
             }
 
             // 4. Генерируем и отправляем Лист подбора (CSV)
@@ -1089,21 +1107,22 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 } catch (_: Exception) {
                 }
             } else {
-                notifyFailure("Не удалось сформировать лист подбора для поставки №$supplyNum.")
+                notifyFailure("Не удалось сформировать лист подбора для поставки №$supplyNum.", Notice.PICK_LIST_FAILED)
             }
 
             if (uploadFailed) {
-                notifyFailure("Часть документов не удалось отправить. Проверьте чаты поставок и журнал приложения.")
+                notifyFailure("Часть документов не удалось отправить. Проверьте чаты поставок и журнал приложения.", Notice.DOCUMENTS_NOT_SENT)
             }
             if (!incomplete) {
                 val message = "Материалы поставки №$supplyNum выгружены во все настроенные чаты поставок."
                 if (target != null) reply(target, "✅ $message") else Log.i(TAG, message)
+                SystemJournal.publish(Notice.DOCUMENTS_SENT)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "❌ sendToDeliveryAndGetQRCodes: ОШИБКА!", e)
-            notifyFailure("Ошибка при обработке поставки")
+            notifyFailure("Ошибка при обработке поставки", Notice.SUPPLY_FAILED)
         }
     }
 
@@ -1156,7 +1175,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             return true
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка отправки документа в чат $chatId, тема $messageThreadId.", e)
-            reportError("Не удалось отправить документ в чат $chatId. Проверьте привязку темы $messageThreadId.")
+            preferencesManager.reportBotError("Не удалось отправить документ в чат $chatId. Проверьте привязку темы $messageThreadId.")
 
         }
         return false
@@ -1171,7 +1190,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         }
         val maxSent = broadcast.sendMaxBotStatus(message)
         if (!telegramSent || !maxSent) {
-            reportError("Статус «$message» дошёл не до всех привязанных чатов и тем.")
+            reportError("Статус «$message» дошёл не до всех привязанных чатов и тем.", Notice.STATUS_NOT_SENT)
         }
     }
 
@@ -1192,7 +1211,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     startBot()
                 } catch (e: Exception) {
                     Log.e(TAG, "Не удалось запустить сервис Telegram.", e)
-                    reportError("Не удалось запустить Telegram-бота.")
+                    reportError("Не удалось запустить Telegram-бота.", Notice.START_FAILED)
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -1207,6 +1226,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         if (!preferencesManager.isBotEnabled()) {
                             stopSelf()
                             Log.i(TAG, "Бот остановлен")
+                            SystemJournal.publish(Notice.BOT_STOPPED)
                         }
                     }
                 }

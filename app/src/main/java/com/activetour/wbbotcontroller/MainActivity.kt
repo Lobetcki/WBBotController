@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.activetour.wbbotcontroller.utils.SystemJournal
+import com.activetour.wbbotcontroller.utils.UserJournalMessage as Notice
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.activetour.wbbotcontroller.ui.SystemMessagesDialog
 import androidx.compose.runtime.getValue
@@ -174,6 +175,7 @@ class MainActivity : ComponentActivity() {
 
             if (token.isEmpty()) {
                 Log.w(TAG, "startBot: токен пуст!")
+                SystemJournal.publish(Notice.TELEGRAM_TOKEN_MISSING)
                 android.widget.Toast.makeText(
                     this,
                     "Сначала настройте токен бота",
@@ -200,6 +202,7 @@ class MainActivity : ComponentActivity() {
             Log.e(TAG, "startBot: ОШИБКА!", e)
             preferencesManager.setBotEnabled(false)
             preferencesManager.reportBotError("Не удалось запустить Telegram-бота.")
+            SystemJournal.publish(Notice.START_FAILED)
         }
     }
 
@@ -212,17 +215,20 @@ class MainActivity : ComponentActivity() {
             startService(serviceIntent)
         } catch (e: Exception) {
             Log.e(TAG, "stopBot: ОШИБКА!", e)
+            SystemJournal.publish(Notice.STOP_FAILED)
         }
     }
 
     private fun checkNow() {
         if (!TelegramBotService.isRunning) {
             Log.w(TAG, "Сначала нажмите «Включить бот».")
+            SystemJournal.publish(Notice.BOT_REQUIRED)
             return
         }
 
         if (preferencesManager.getAllChatIds().isEmpty()) {
             Log.w(TAG, "Проверка заказов недоступна. Отправьте СТАРТ в чате Telegram, чтобы привязать чат.")
+            SystemJournal.publish(Notice.CHAT_REQUIRED)
             return
         }
 
@@ -235,16 +241,19 @@ class MainActivity : ComponentActivity() {
     private fun sendToDeliveryAndGetQRCodes(cargoSpaces: Int) {
         if (!TelegramBotService.isRunning) {
             Log.w(TAG, "Сначала нажмите «Включить бот».")
+            SystemJournal.publish(Notice.BOT_REQUIRED)
             return
         }
         if (cargoSpaces <= 0) {
             Log.w(TAG, "Запрос QR-кодов отклонён. Укажите количество коробок больше нуля.")
+            SystemJournal.publish(Notice.BOX_COUNT_REQUIRED)
             Toast.makeText(this, "⚠️ Количество коробок должно быть больше 0!", Toast.LENGTH_LONG).show()
             return
         }
         preferencesManager.setNumberCargoSpaces(cargoSpaces)
         if (preferencesManager.getAllChatIds().isEmpty()) {
             Log.w(TAG, "Запрос QR-кодов недоступен. Чат Telegram ещё не привязан.")
+            SystemJournal.publish(Notice.DOCUMENT_CHAT_MISSING)
             Toast.makeText(this, "Бот не активирован в чате Telegram", Toast.LENGTH_SHORT).show()
             return
         }

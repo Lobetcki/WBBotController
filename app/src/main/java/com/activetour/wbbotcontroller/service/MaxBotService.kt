@@ -14,6 +14,8 @@ import com.activetour.wbbotcontroller.MainActivity
 import com.activetour.wbbotcontroller.model.StickerForOrder
 import com.activetour.wbbotcontroller.model.WBOrder
 import com.activetour.wbbotcontroller.utils.PreferencesManager
+import com.activetour.wbbotcontroller.utils.SystemJournal
+import com.activetour.wbbotcontroller.utils.UserJournalMessage as Notice
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +76,7 @@ class MaxBotService : Service() {
             val token = preferencesManager.getMaxBotToken()
             if (token.isBlank()) {
                 Log.w(TAG, "Токен MAX Мессенджера пуст")
+                SystemJournal.publish(Notice.MAX_TOKEN_MISSING)
                 return@launch
             }
 
@@ -142,12 +145,14 @@ class MaxBotService : Service() {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка выполнения команды MAX.", e)
+            SystemJournal.publish(Notice.COMMAND_FAILED)
             sendMaxMessage(chatId, "⚠️ Не удалось выполнить команду. Если это передача в доставку, проверьте статус поставки перед повтором.", threadId)
         }
     }
 
-    private suspend fun commandFailure(chatId: String, threadId: Int, message: String) {
+    private suspend fun commandFailure(chatId: String, threadId: Int, message: String, notice: Notice) {
         Log.w(TAG, message)
+        SystemJournal.publish(notice)
         sendMaxMessage(chatId, "⚠️ $message", threadId)
     }
 
@@ -169,6 +174,7 @@ class MaxBotService : Service() {
             val request = PreferencesManager.ChatBindingRequest(chatId, threadId, supplyRequest, threadId > 0, title, sender)
             if (preferencesManager.requestChatBinding(true, request)) {
                 Log.i(TAG, "Запрос привязки MAX. Чат $chatId, тема $threadId.")
+                SystemJournal.publish(Notice.BINDING_REQUEST)
             }
             sendMaxMessage(chatId, "Заявка отправлена. Владелец может подтвердить её в приложении.", threadId)
             return
@@ -188,7 +194,10 @@ class MaxBotService : Service() {
                     preferencesManager.setNumberCargoSpaces(count)
                     sendToDeliveryAndGetQRCodes(chatId, threadId, pendingSupply, count)
                 }
-                else -> sendMaxMessage(chatId, "Укажите количество коробок числом больше 0 или отправьте «Отмена».", threadId)
+                else -> {
+                    SystemJournal.publish(Notice.BOX_COUNT_REQUIRED)
+                    sendMaxMessage(chatId, "Укажите количество коробок числом больше 0 или отправьте «Отмена».", threadId)
+                }
             }
             return
         }
@@ -272,7 +281,10 @@ class MaxBotService : Service() {
             val newOrders = orderChecker.getNewOrders()
 
             if (newOrders.isEmpty()) {
-                if (chatId != null) sendMaxMessage(chatId, "Новых заказов нет.", threadId)
+                if (chatId != null) {
+                    sendMaxMessage(chatId, "Новых заказов нет.", threadId)
+                    SystemJournal.publish(Notice.NO_ORDERS)
+                }
                 return
             }
 
@@ -289,6 +301,11 @@ class MaxBotService : Service() {
             val message = "📦 *Поступили новые заказы WB:*$ordersMessage"
             val maxSent = broadcast.sendMaxOrders(message)
             val telegramSent = broadcast.sendTelegramOrders(message)
+            SystemJournal.publish(when {
+                broadcast.maxOrders.isEmpty() && broadcast.telegramOrders.isEmpty() -> Notice.ORDER_CHAT_MISSING
+                maxSent && telegramSent -> Notice.ORDERS_SENT
+                else -> Notice.ORDERS_NOT_SENT
+            })
             if (chatId != null) {
                 if (broadcast.maxOrders.isEmpty() && broadcast.telegramOrders.isEmpty()) {
                     sendMaxMessage(chatId, "Найдены новые заказы, но чаты для рассылки не настроены.", threadId)
@@ -302,6 +319,7 @@ class MaxBotService : Service() {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка проверки заказов в MAX.", e)
+            SystemJournal.publish(Notice.ORDER_CHECK_FAILED)
             if (chatId != null) {
                 sendMaxMessage(chatId, "⚠️ Не удалось проверить заказы Wildberries.", threadId)
             }
@@ -313,7 +331,7 @@ class MaxBotService : Service() {
         val supplies = WbSupplyChecker(applicationContext).getActiveSupplies(failOnError = true)
         val action = if (forDelivery) "передачи в доставку" else "формирования"
         when (supplies.size) {
-            0 -> commandFailure(chatId, threadId, "Нет активных поставок для $action.")
+            0 -> commandFailure(chatId, threadId, "Нет активных поставок для $action.", Notice.SUPPLY_NOT_FOUND)
             1 -> if (forDelivery) {
                 deliverActiveSupply(chatId, threadId, supplies.single())
             } else {
@@ -339,9 +357,9 @@ class MaxBotService : Service() {
         var uploadFailed = false
         val broadcast = ChatBroadcast(preferencesManager)
 
-        suspend fun notifyFailure(message: String) {
+        suspend fun notifyFailure(message: String, notice: Notice) {
             incomplete = true
-            commandFailure(chatId, threadId, message)
+            commandFailure(chatId, threadId, message, notice)
         }
 
         suspend fun sendSupplyFile(file: File, caption: String) {
@@ -352,11 +370,11 @@ class MaxBotService : Service() {
 
         try {
             if (broadcast.maxSupplies.isEmpty() && broadcast.telegramSupplies.isEmpty()) {
-                notifyFailure("Чаты для документов поставки не настроены.")
+                notifyFailure("Чаты для документов поставки не настроены.", Notice.DOCUMENT_CHAT_MISSING)
                 return
             }
             if (activeSupply !in WbSupplyChecker(applicationContext).getActiveSupplies(failOnError = true)) {
-                notifyFailure("Выбранная поставка уже не активна. Выберите другую.")
+                notifyFailure("Выбранная поставка уже не активна. Выберите другую.", Notice.SUPPLY_NO_LONGER_ACTIVE)
                 return
             }
 
@@ -364,7 +382,7 @@ class MaxBotService : Service() {
             val addCargoResult = delivery.addCargoLocations(activeSupply, cargoSpaces)
             if (!addCargoResult.success) {
                 Log.e(TAG, "Не удалось добавить грузоместа для поставки $activeSupply. Причина: ${addCargoResult.errorMessage.orEmpty()}")
-                notifyFailure("Не удалось добавить грузоместа.")
+                notifyFailure("Не удалось добавить грузоместа.", Notice.BOXES_NOT_ADDED)
             }
 
             val qrResult = delivery.getQRCodesSuppliesWithDetails(activeSupply)
@@ -374,7 +392,7 @@ class MaxBotService : Service() {
                 }
             } else {
                 Log.e(TAG, "Не удалось получить QR-код поставки $activeSupply. Причина: ${qrResult.errorMessage.orEmpty()}")
-                notifyFailure("Не удалось получить QR-код поставки.")
+                notifyFailure("Не удалось получить QR-код поставки.", Notice.QR_FAILED)
             }
 
             val stickers = delivery.getStickersForOrders(activeSupply)
@@ -388,26 +406,27 @@ class MaxBotService : Service() {
                     }
                 }
             } else {
-                notifyFailure("Стикеры для заказов в поставке не найдены.")
+                notifyFailure("Стикеры для заказов в поставке не найдены.", Notice.STICKERS_FAILED)
             }
 
             val excelFile = delivery.generateSelectionSheet(activeSupply, stickers)
             if (excelFile != null && excelFile.exists()) {
                 sendSupplyFile(excelFile, "📋 Лист подбора")
             } else {
-                notifyFailure("Не удалось сформировать лист подбора.")
+                notifyFailure("Не удалось сформировать лист подбора.", Notice.PICK_LIST_FAILED)
             }
             if (uploadFailed) {
-                notifyFailure("Часть документов не удалось отправить. Проверьте привязку чата поставок.")
+                notifyFailure("Часть документов не удалось отправить. Проверьте привязку чата поставок.", Notice.DOCUMENTS_NOT_SENT)
             }
             if (!incomplete) {
                 sendMaxMessage(chatId, "✅ Материалы поставки $activeSupply выгружены во все настроенные чаты поставок.", threadId)
+                SystemJournal.publish(Notice.DOCUMENTS_SENT)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка обработки поставки MAX.", e)
-            notifyFailure("Не удалось сформировать поставку. Обратитесь к владельцу бота.")
+            notifyFailure("Не удалось сформировать поставку. Обратитесь к владельцу бота.", Notice.SUPPLY_FAILED)
         }
     }
 
@@ -415,7 +434,7 @@ class MaxBotService : Service() {
         if (!preferencesManager.isSupplyTopic(true, chatId, threadId)) return
         val supplyChecker = WbSupplyChecker(applicationContext)
         if (activeSupply !in supplyChecker.getActiveSupplies(failOnError = true)) {
-            commandFailure(chatId, threadId, "Выбранная поставка уже не активна. Выберите другую.")
+            commandFailure(chatId, threadId, "Выбранная поставка уже не активна. Выберите другую.", Notice.SUPPLY_NO_LONGER_ACTIVE)
             return
         }
 
@@ -429,8 +448,10 @@ class MaxBotService : Service() {
                 threadId
             )
             Log.i(TAG, "Поставка $activeSupply переведена в доставку (MAX).")
+            SystemJournal.publish(Notice.SUPPLY_DELIVERED)
         } else {
             Log.e(TAG, "Не удалось перевести поставку $activeSupply в доставку. Причина: ${result.errorMessage.orEmpty()}")
+            SystemJournal.publish(result.journalNotice ?: Notice.DELIVERY_FAILED)
             sendMaxMessage(
                 chatId,
                 "⚠️ " + (result.userMessage ?: "Не удалось передать поставку в доставку. Проверьте её статус перед повтором."),
