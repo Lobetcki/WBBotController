@@ -103,7 +103,7 @@ fun SettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Text(
-                    text = "📦 Настройки Wildberries",
+                    text = "Настройки Wildberries",
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -122,7 +122,7 @@ fun SettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
             ) {
                 Text(
-                    text = "🤖 Настройки Telegram Бот",
+                    text = "Настройки Telegram",
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -153,7 +153,7 @@ fun SettingsScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Text(
-                    text = "💡 Нажмите на соответствующий раздел выше для перехода к его настройкам.",
+                    text = "Сохраните оба ключа и нажмите «Включить бот» на главном экране.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(16.dp)
                 )

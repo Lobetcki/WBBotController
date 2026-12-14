@@ -1114,8 +1114,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 notifyFailure("Часть документов не удалось отправить. Проверьте чаты поставок и журнал приложения.", Notice.DOCUMENTS_NOT_SENT)
             }
             if (!incomplete) {
-                val message = "Материалы поставки №$supplyNum выгружены во все настроенные чаты поставок."
-                if (target != null) reply(target, "✅ $message") else Log.i(TAG, message)
                 SystemJournal.publish(Notice.DOCUMENTS_SENT)
             }
         } catch (e: CancellationException) {

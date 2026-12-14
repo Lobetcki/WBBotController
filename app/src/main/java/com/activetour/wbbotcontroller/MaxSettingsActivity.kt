@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -250,10 +251,9 @@ fun MaxSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "• ID чата и темы заполняются автоматически после команд боту\n" +
-                                "• СТАРТ создаёт заявку на заказы и документы в текущей теме MAX\n" +
-                                "• ПОСТАВКА создаёт заявку на перенос документов. Подтвердите заявку в приложении\n" +
-                                "• Вы можете разделять рабочие каналы для логистов и упаковщиков в MAX",
+                        text = "Отправьте СТАРТ в рабочем чате и подтвердите заявку на этом экране.\n\n" +
+                                "Чтобы перенести стикеры, QR-коды и листы подбора в другую тему " +
+                                "уже подключённого чата, отправьте там ПОСТАВКА и подтвердите новую заявку.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -303,29 +303,7 @@ fun MaxSettingsScreen(
                 Text("🔄 Сбросить настройки MAX")
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "ℹ️ Как настроить MAX Мессенджер",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "🔹 Токен MAX Мессенджера:\n" +
-                                "   1. Скопируйте API токен бота из консоли администрирования MAX Мессенджера\n" +
-                                "   2. Вставьте полученный токен в поле выше\n\n" +
-                                "🔹 Настройка чатов MAX:\n" +
-                                "   1. Введите Chat ID чатов MAX вручную или отправьте команду СТАРТ в чате MAX\n" +
-                                "   2. Все уведомления о заказах, стикеры PDF, QR-коды и листы подбора WB будут автоматически отправляться в MAX Мессенджер.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
         }
     }
 
@@ -333,15 +311,16 @@ fun MaxSettingsScreen(
     if (showTokenInfoDialog) {
         AlertDialog(
             onDismissRequest = { showTokenInfoDialog = false },
-            title = { Text("ℹ️ Как получить токен MAX Мессенджера") },
+            title = { Text("Как получить токен MAX") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        text = "Пошаговая инструкция:\n\n" +
-                                "1. Откройте панель администрирования корпоративного мессенджера MAX.\n" +
-                                "2. Перейдите в раздел «Боты и интеграции» (или Ключи API).\n" +
-                                "3. Нажмите «Создать бота» и введите название бота.\n" +
-                                "4. Скопируйте полученный API Токен (Secret Key / Token) и вставьте в поле выше.",
+                        text = "1. На платформе MAX для партнёров откройте раздел «Чат-боты».\n" +
+                                "2. После проверки бота выберите его и откройте «Настройки».\n" +
+                                "3. Скопируйте токен доступа, вставьте его в поле бота и сохраните настройки. " +
+                                "Храните токен в секрете.\n\n" +
+                                stringResource(R.string.token_storage_notice) + " " +
+                                "Для авторизации приложение отправляет токен в API MAX по HTTPS.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }

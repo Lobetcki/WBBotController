@@ -419,7 +419,6 @@ class MaxBotService : Service() {
                 notifyFailure("Часть документов не удалось отправить. Проверьте привязку чата поставок.", Notice.DOCUMENTS_NOT_SENT)
             }
             if (!incomplete) {
-                sendMaxMessage(chatId, "✅ Материалы поставки $activeSupply выгружены во все настроенные чаты поставок.", threadId)
                 SystemJournal.publish(Notice.DOCUMENTS_SENT)
             }
         } catch (e: CancellationException) {
