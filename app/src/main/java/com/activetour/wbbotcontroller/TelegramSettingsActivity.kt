@@ -239,32 +239,6 @@ fun TelegramSettingsScreen(
             ChatBindingsSettings(preferencesManager, isMax = false)
 
             Spacer(modifier = Modifier.height(16.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "Как подключить рабочий чат",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.telegram_add_bot_to_group) + "\n\n" +
-                                "Когда бот включён, напишите СТАРТ или /start в чате или теме для заказов. " +
-                                "Подтвердите заявку в разделе «Заявки на привязку» на этом экране.\n\n" +
-                                "Чтобы получать стикеры, QR-коды и листы подбора в другой теме этой группы, " +
-                                "напишите там ПОСТАВКА и подтвердите новую заявку. До подтверждения документы " +
-                                "продолжат приходить в прежнюю тему.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider()
 
             // === Application Settings ===
@@ -295,6 +269,32 @@ fun TelegramSettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Text("Сохранить настройки Telegram")
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "Памятка по рабочему чату",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "• Добавьте бота в рабочую группу через «Добавить участников».\n" +
+                                "• Включите бота и напишите СТАРТ в чате или теме для заказов.\n" +
+                                "• Хотите получать стикеры, QR-коды и листы подбора в другой теме этой группы? " +
+                                "Напишите там ПОСТАВКА.\n" +
+                                "• Подтверждайте заявки на этом экране в разделе «Заявки на привязку».\n" +
+                                "• " + stringResource(R.string.chat_menu_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))

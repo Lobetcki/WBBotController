@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.activetour.wbbotcontroller.MainActivity
+import com.activetour.wbbotcontroller.R
 import com.activetour.wbbotcontroller.model.WBOrder
 import com.activetour.wbbotcontroller.utils.PreferencesManager
 import com.activetour.wbbotcontroller.utils.SystemJournal
@@ -152,7 +153,10 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     running.value = true
                     getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, createNotification())
                     if (updated) {
-                        val message = "Приложение, обслуживающее бота, обновлено."
+                        val message = getString(
+                            R.string.app_updated_chat_message,
+                            packageInfo.versionName.orEmpty()
+                        )
                         Log.i(TAG, message)
                         SystemJournal.publish(Notice.APP_UPDATED)
                         sendBotStatusToBoundChats(message)
@@ -500,6 +504,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 //                            appendLine("• `Жиган в доставку` — передать активную поставку в статус 'В доставке'")
                             appendLine("• `/status` — проверить статус работы бота")
                             appendLine("• `/help` — показать эту справку и меню")
+                            appendLine(getString(R.string.chat_menu_hint))
                         }, targetThread, createBotMenuKeyboard(chatId, targetThread))
                     }
 
@@ -540,7 +545,11 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         Log.i(TAG, "Запрос привязки Telegram. Чат $chatId, тема ${target.threadId}.")
                         SystemJournal.publish(Notice.BINDING_REQUEST)
                     }
-                    reply(target, "Заявка отправлена. Владелец может подтвердить её в приложении.")
+                    reply(
+                        target,
+                        "Заявка отправлена. После подтверждения владельцем меню станет доступно.\n\n" +
+                            getString(R.string.chat_menu_hint)
+                    )
                     return
                 }
 

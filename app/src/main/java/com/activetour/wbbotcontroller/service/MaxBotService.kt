@@ -11,6 +11,7 @@ import android.os.IBinder
 import com.activetour.wbbotcontroller.utils.AppLog as Log
 import androidx.core.app.NotificationCompat
 import com.activetour.wbbotcontroller.MainActivity
+import com.activetour.wbbotcontroller.R
 import com.activetour.wbbotcontroller.model.StickerForOrder
 import com.activetour.wbbotcontroller.model.WBOrder
 import com.activetour.wbbotcontroller.utils.PreferencesManager
@@ -176,7 +177,12 @@ class MaxBotService : Service() {
                 Log.i(TAG, "Запрос привязки MAX. Чат $chatId, тема $threadId.")
                 SystemJournal.publish(Notice.BINDING_REQUEST)
             }
-            sendMaxMessage(chatId, "Заявка отправлена. Владелец может подтвердить её в приложении.", threadId)
+            sendMaxMessage(
+                chatId,
+                "Заявка отправлена. После подтверждения владельцем меню станет доступно.\n\n" +
+                    getString(R.string.chat_menu_hint),
+                threadId
+            )
             return
         }
 
