@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +54,7 @@ internal fun TelegramBindingDialog(lifecycle: Lifecycle) {
 }
 
 @Composable
-internal fun JournalPendingRequestsButton(prefs: PreferencesManager) {
+internal fun PendingTelegramRequestsButton(prefs: PreferencesManager) {
     var requests by remember(prefs) { mutableStateOf(emptyList<PreferencesManager.ChatBindingRequest>()) }
     var showRequests by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<PreferencesManager.ChatBindingRequest?>(null) }
@@ -64,7 +65,7 @@ internal fun JournalPendingRequestsButton(prefs: PreferencesManager) {
     }
 
     if (requests.isNotEmpty()) {
-        TextButton(onClick = { showRequests = true }, modifier = Modifier.fillMaxWidth()) {
+        FilledTonalButton(onClick = { showRequests = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Ожидают решения (${requests.size})")
         }
     }
@@ -155,7 +156,7 @@ private fun TelegramRequestDecision(
             Column {
                 Text(
                     "$chat (ID ${pending.chatId}, $topic) хочет получать $data.\n\n" +
-                        "Отложенные запросы находятся в «Журнале сообщений» под кнопкой «Ожидают решения»."
+                        "Отложенные запросы можно открыть на главном экране по кнопке «Ожидают решения»."
                 )
                 TextButton(onClick = {
                     prefs.dismissChatBindingRequest(false, pending)

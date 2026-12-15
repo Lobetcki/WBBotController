@@ -14,7 +14,7 @@ enum class UserJournalMessage(val text: String, val warning: Boolean = false) {
     CHAT_REQUIRED("Сначала привяжите рабочий чат в настройках.", warning = true),
     BOX_COUNT_REQUIRED("Укажите хотя бы одну коробку.", warning = true),
     BINDING_REQUEST("Новая заявка на привязку. Откройте настройки чатов."),
-    TELEGRAM_BINDING_REQUEST("Новая заявка на подключение чата. Откройте журнал и нажмите «Ожидают решения»."),
+    TELEGRAM_BINDING_REQUEST("Новая заявка на подключение чата. Нажмите «Ожидают решения» на главном экране."),
     BINDING_APPROVED("Привязка чата подтверждена."),
     BINDING_REJECTED("Заявка на привязку отклонена."),
     BINDING_SAVE_FAILED("Не удалось сохранить привязку чата.", warning = true),

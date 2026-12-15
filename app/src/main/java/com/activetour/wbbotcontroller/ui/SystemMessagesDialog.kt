@@ -22,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.activetour.wbbotcontroller.utils.PreferencesManager
 import com.activetour.wbbotcontroller.utils.SystemJournal
 import java.time.Instant
 import java.time.ZoneId
@@ -32,7 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun SystemMessagesDialog(prefs: PreferencesManager, onClose: () -> Unit) {
+fun SystemMessagesDialog(onClose: () -> Unit) {
     var entries by remember { mutableStateOf<List<SystemJournal.Entry>?>(null) }
     var errorsOnly by rememberSaveable { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -74,7 +73,6 @@ fun SystemMessagesDialog(prefs: PreferencesManager, onClose: () -> Unit) {
         title = { Text("Журнал сообщений") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                JournalPendingRequestsButton(prefs)
                 Text("История за последние 3 дня")
                 FilterChip(
                     selected = errorsOnly,
@@ -122,7 +120,7 @@ fun SystemMessagesDialog(prefs: PreferencesManager, onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Очистить журнал сообщений?") },
-            text = { Text("История будет удалена. Запросы, ожидающие решения, останутся доступны.") },
+            text = { Text("История будет удалена. Запросы, ожидающие решения, останутся доступны на главном экране.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false

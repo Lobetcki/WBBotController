@@ -8,6 +8,7 @@ import com.activetour.wbbotcontroller.utils.AppLog as Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.activetour.wbbotcontroller.ui.PendingTelegramRequestsButton
 import com.activetour.wbbotcontroller.ui.TelegramBindingDialog
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -107,7 +108,7 @@ class MainActivity : ComponentActivity() {
                     val isBotRunning by TelegramBotService.runningState.collectAsState()
                     var showSystemMessages by rememberSaveable { mutableStateOf(false) }
                     if (showSystemMessages) {
-                        SystemMessagesDialog(preferencesManager, onClose = { showSystemMessages = false })
+                        SystemMessagesDialog(onClose = { showSystemMessages = false })
                     } else {
                         TelegramBindingDialog(this@MainActivity.lifecycle)
                     }
@@ -141,7 +142,8 @@ class MainActivity : ComponentActivity() {
                                     getBotToken = { preferencesManager.getBotToken() },
                                     getCargoSpacesCount = { preferencesManager.getNumberCargoSpaces() },
                                     modifier = Modifier.weight(1f),
-                                    onOpenSystemMessages = { showSystemMessages = true }
+                                    onOpenSystemMessages = { showSystemMessages = true },
+                                    pendingRequests = { PendingTelegramRequestsButton(preferencesManager) }
                                 )
                                 Text(
                                     text = stringResource(R.string.app_version_label, appVersion),
@@ -318,7 +320,8 @@ fun BotControlScreen(
     getBotToken: () -> String,
     getCargoSpacesCount: () -> Int,
     modifier: Modifier = Modifier,
-    onOpenSystemMessages: () -> Unit = {}
+    onOpenSystemMessages: () -> Unit = {},
+    pendingRequests: @Composable () -> Unit = {}
 ) {
     var showHelpDialog by rememberSaveable { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -343,6 +346,7 @@ fun BotControlScreen(
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center
         )
+        pendingRequests()
         TextButton(onClick = { showHelpDialog = true }) {
             Text("Как пользоваться")
         }
@@ -458,7 +462,7 @@ fun BotControlScreen(
                     text = "• Пока бот включён и телефон в сети, приложение проверяет заказы в фоне. " +
                         "Интервал по умолчанию — 15 минут. Его можно изменить в настройках Telegram.\n\n" +
                         "• Напишите СТАРТ в рабочем чате или теме Telegram и подтвердите заявку в приложении. " +
-                        "Туда будут приходить заказы и документы поставок. Пропущенные заявки откройте в журнале по кнопке «Ожидают решения».\n\n" +
+                        "Туда будут приходить заказы и документы поставок. Пропущенные заявки откройте на главном экране по кнопке «Ожидают решения».\n\n" +
                         "• Чтобы перенести стикеры, QR-коды и листы подбора в другую тему той же группы, " +
                         "напишите там ПОСТАВКА и подтвердите заявку.\n\n" +
                         "• " + stringResource(R.string.chat_menu_hint) + "\n\n" +
