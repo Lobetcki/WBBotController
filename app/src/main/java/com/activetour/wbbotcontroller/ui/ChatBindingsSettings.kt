@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -21,12 +22,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.activetour.wbbotcontroller.service.TelegramChatLookup
 import com.activetour.wbbotcontroller.utils.PreferencesManager
 import com.activetour.wbbotcontroller.utils.SystemJournal
 import com.activetour.wbbotcontroller.utils.UserJournalMessage
 
 private data class ChatBinding(
     val chatId: String,
+    val title: String?,
     val ordersTopic: Int?,
     val supplyTopic: Int?,
     val supportsTopics: Boolean
@@ -37,24 +40,42 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
     var bindings by remember { mutableStateOf(emptyList<ChatBinding>()) }
     var chatToRemove by remember { mutableStateOf<String?>(null) }
     var requests by remember { mutableStateOf(emptyList<PreferencesManager.ChatBindingRequest>()) }
+    var token by remember { mutableStateOf("") }
+    var botName by remember { mutableStateOf<String?>(null) }
+    var candidates by remember { mutableStateOf(emptyList<String>()) }
+    var blocked by remember { mutableStateOf(emptyList<String>()) }
+    var showPicker by remember { mutableStateOf(false) }
 
     DisposableEffect(prefs, isMax) {
         val unregister = prefs.observeChatBindings {
-            requests = prefs.getChatBindingRequests(isMax)
+            if (isMax) requests = prefs.getChatBindingRequests(true)
+            else {
+                token = prefs.getBotToken()
+                botName = prefs.getTelegramBotName()
+                blocked = prefs.getBlockedTelegramChatIds().sorted()
+                candidates = (prefs.getKnownTelegramChatIds() - prefs.getOrdersChatIds() -
+                    prefs.getSupplyChatIds() - blocked.toSet()).sorted()
+            }
             val orders = if (isMax) prefs.getMaxOrdersChats()
                 else prefs.getOrdersChatIds().associateWith(prefs::getOrdersThreadId)
             val supplies = if (isMax) prefs.getMaxSupplyChats()
                 else prefs.getSupplyChatIds().associateWith(prefs::getSupplyThreadId)
             bindings = (orders.keys + supplies.keys).sorted().map { chatId ->
-                ChatBinding(chatId, orders[chatId], supplies[chatId],
+                ChatBinding(chatId, prefs.getChatTitle(isMax, chatId), orders[chatId], supplies[chatId],
                     prefs.supportsChatTopics(isMax, chatId, orders[chatId], supplies[chatId]))
             }
         }
         onDispose { unregister() }
     }
 
+    LaunchedEffect(prefs, isMax, token) {
+        if (!isMax && token.isNotBlank()) {
+            TelegramChatLookup(prefs, token).refreshIdentityAndTitles(prefs.getOrdersChatIds() + prefs.getSupplyChatIds())
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (requests.isNotEmpty()) {
+        if (isMax && requests.isNotEmpty()) {
             Text("Заявки на привязку", style = MaterialTheme.typography.titleMedium)
             for (request in requests) {
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -96,8 +117,7 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val title = prefs.getChatTitle(isMax, chatId)
-                        Text(if (title == null) "Чат $chatId" else "$title · $chatId",
+                        Text(binding.title?.let { "$it · ID $chatId" } ?: "Чат · ID $chatId",
                             style = MaterialTheme.typography.titleSmall)
                         if (binding.supportsTopics) {
                             TopicField("ID темы заказов", binding.ordersTopic) { topic ->
@@ -127,13 +147,26 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
                 }
             }
         }
+        if (!isMax) {
+            Text("Бот Telegram · ${botName ?: "имя появится после подключения"}")
+            TextButton(enabled = token.isNotBlank(), onClick = { showPicker = true }) {
+                Text("Добавить чаты Telegram")
+            }
+        }
+    }
+
+    if (showPicker && !isMax && token.isNotBlank()) {
+        TelegramChatPicker(prefs, token, candidates, blocked, onClose = { showPicker = false })
     }
 
     chatToRemove?.let { chatId ->
         AlertDialog(
             onDismissRequest = { chatToRemove = null },
-            title = { Text("Удалить чат $chatId?") },
-            text = { Text("Чат будет удалён из рассылки заказов и поставок.") },
+            title = { Text("Удалить привязку чата?") },
+            text = {
+                val name = prefs.getChatTitle(isMax, chatId) ?: "Чат"
+                Text("$name (ID $chatId) перестанет получать заказы и документы поставок.")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     if (isMax) prefs.removeMaxChat(chatId) else prefs.removeChatId(chatId)

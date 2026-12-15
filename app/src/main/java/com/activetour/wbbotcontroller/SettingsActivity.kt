@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.activetour.wbbotcontroller.ui.TelegramBindingDialog
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ class SettingsActivity : ComponentActivity() {
 
         setContent {
             WBBotControllerTheme {
+                TelegramBindingDialog(this@SettingsActivity.lifecycle)
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background

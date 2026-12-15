@@ -7,15 +7,14 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import com.activetour.wbbotcontroller.ui.TelegramBindingDialog
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -73,6 +72,7 @@ class TelegramSettingsActivity : ComponentActivity() {
 
         setContent {
             WBBotControllerTheme {
+                TelegramBindingDialog(this@TelegramSettingsActivity.lifecycle)
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -289,7 +289,7 @@ fun TelegramSettingsScreen(
                                 "• Включите бота и напишите СТАРТ в чате или теме для заказов.\n" +
                                 "• Хотите получать стикеры, QR-коды и листы подбора в другой теме этой группы? " +
                                 "Напишите там ПОСТАВКА.\n" +
-                                "• Подтверждайте заявки на этом экране в разделе «Заявки на привязку».\n" +
+                                "• Разрешите подключение в открывшемся окне. Пропущенные заявки находятся в «Журнале сообщений» под кнопкой «Ожидают решения».\n" +
                                 "• " + stringResource(R.string.chat_menu_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -340,7 +340,8 @@ fun TelegramSettingsScreen(
                                 "ШАГ 3. ЗАПУСК БОТА В ПРИЛОЖЕНИИ\n" +
                                 "1. На главном экране нажмите «Включить бот».\n" +
                                 "2. В чате Telegram или теме(подчате) где хотите получать информацию о заказах напишите СТАРТ или /start.\n" +
-                                "3. Подтвердите заявку в приложении.\n\n" +
+                                "3. Разрешите подключение во всплывающем окне приложения. " +
+                                "Если пропустили окно, откройте «Журнал сообщений» и нажмите «Ожидают решения».\n\n" +
 
                                 stringResource(R.string.token_storage_notice) + " " +
                                 "Для авторизации приложение отправляет токен напрямую в Telegram по HTTPS. " +

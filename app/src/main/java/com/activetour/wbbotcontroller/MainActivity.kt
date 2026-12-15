@@ -8,6 +8,7 @@ import com.activetour.wbbotcontroller.utils.AppLog as Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.activetour.wbbotcontroller.ui.TelegramBindingDialog
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -106,7 +107,9 @@ class MainActivity : ComponentActivity() {
                     val isBotRunning by TelegramBotService.runningState.collectAsState()
                     var showSystemMessages by rememberSaveable { mutableStateOf(false) }
                     if (showSystemMessages) {
-                        SystemMessagesDialog(onClose = { showSystemMessages = false })
+                        SystemMessagesDialog(preferencesManager, onClose = { showSystemMessages = false })
+                    } else {
+                        TelegramBindingDialog(this@MainActivity.lifecycle)
                     }
                     val snackbarHost = remember { SnackbarHostState() }
                     LaunchedEffect(snackbarHost, showSystemMessages) {
@@ -455,7 +458,7 @@ fun BotControlScreen(
                     text = "• Пока бот включён и телефон в сети, приложение проверяет заказы в фоне. " +
                         "Интервал по умолчанию — 15 минут. Его можно изменить в настройках Telegram.\n\n" +
                         "• Напишите СТАРТ в рабочем чате или теме Telegram и подтвердите заявку в приложении. " +
-                        "Туда будут приходить заказы и документы поставок.\n\n" +
+                        "Туда будут приходить заказы и документы поставок. Пропущенные заявки откройте в журнале по кнопке «Ожидают решения».\n\n" +
                         "• Чтобы перенести стикеры, QR-коды и листы подбора в другую тему той же группы, " +
                         "напишите там ПОСТАВКА и подтвердите заявку.\n\n" +
                         "• " + stringResource(R.string.chat_menu_hint) + "\n\n" +

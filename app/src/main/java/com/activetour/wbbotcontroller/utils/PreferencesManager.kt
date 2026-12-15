@@ -18,7 +18,16 @@ class PreferencesManager(context: Context) {
     // ==================== Telegram Settings ====================
 
     fun getBotToken(): String = prefs.getString("bot_token", "") ?: ""
-    fun setBotToken(token: String) = prefs.edit().putString("bot_token", token.trim()).apply()
+    fun setBotToken(token: String) {
+        val saved = token.trim()
+        val editor = prefs.edit().putString("bot_token", saved)
+        if (saved.substringBefore(':') != getBotToken().substringBefore(':')) {
+            prefs.all.keys.filter {
+                it.startsWith(requestPrefix(false)) || it.startsWith("deferred_${requestPrefix(false)}")
+            }.forEach { editor.remove(it) }
+        }
+        editor.apply()
+    }
 
     fun observeTelegramTokenChanges(onChange: () -> Unit): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -79,8 +88,8 @@ class PreferencesManager(context: Context) {
     fun getOrdersChatIds(): Set<String> {
         val botId = getBotId()
         val set = prefs.getStringSet("orders_chat_ids", emptySet()) ?: emptySet()
-        val cleaned = set.filter { it.isNotBlank() && it != botId }.toSet()
-        return cleaned
+        val blocked = getBlockedTelegramChatIds()
+        return set.filter { it.isNotBlank() && it != botId && it !in blocked }.toSet()
     }
 
     fun addOrdersChatId(chatId: String) {
@@ -97,8 +106,8 @@ class PreferencesManager(context: Context) {
     fun getSupplyChatIds(): Set<String> {
         val botId = getBotId()
         val set = prefs.getStringSet("supply_chat_ids", emptySet()) ?: emptySet()
-        val cleaned = set.filter { it.isNotBlank() && it != botId }.toSet()
-        return cleaned
+        val blocked = getBlockedTelegramChatIds()
+        return set.filter { it.isNotBlank() && it != botId && it !in blocked }.toSet()
     }
 
     fun addSupplyChatId(chatId: String) {
@@ -214,7 +223,7 @@ class PreferencesManager(context: Context) {
     }
 
     internal fun registerTelegramChat(chatId: String, threadId: Int): Boolean {
-        if (chatId.isBlank() || chatId == getBotId()) return false
+        if (chatId.isBlank() || chatId == getBotId() || isTelegramChatBlocked(chatId)) return false
 
         val editor = prefs.edit()
             .putStringSet("all_chat_ids", getAllChatIds() + chatId)
@@ -284,26 +293,37 @@ class PreferencesManager(context: Context) {
         "${requestPrefix(isMax)}${request.chatId}_${request.topic}_${request.supplyOnly}"
 
     fun requestChatBinding(isMax: Boolean, request: ChatBindingRequest): Boolean {
+        if (!isMax && isTelegramChatBlocked(request.chatId)) return false
         val key = requestKey(isMax, request)
         if (prefs.contains(key)) return false
         prefs.edit().putString(key, com.google.gson.Gson().toJson(request)).apply()
         return true
     }
 
-    fun getChatBindingRequests(isMax: Boolean): List<ChatBindingRequest> {
+    fun getChatBindingRequests(isMax: Boolean, includeDeferred: Boolean = true): List<ChatBindingRequest> {
         val gson = com.google.gson.Gson()
-        return prefs.all.filterKeys { it.startsWith(requestPrefix(isMax)) }.values.mapNotNull { value ->
+        val entries = prefs.all
+        return entries.filterKeys { key ->
+            key.startsWith(requestPrefix(isMax)) && (includeDeferred || entries["deferred_$key"] != true)
+        }.values.mapNotNull { value ->
             (value as? String)?.let { gson.fromJson(it, ChatBindingRequest::class.java) }
         }.sortedWith(compareBy({ it.chatId }, { it.topic }, { it.supplyOnly }))
     }
 
+    fun deferTelegramBindingRequest(request: ChatBindingRequest) {
+        val key = requestKey(false, request)
+        if (prefs.contains(key)) prefs.edit().putBoolean("deferred_$key", true).apply()
+    }
+
     fun dismissChatBindingRequest(isMax: Boolean, request: ChatBindingRequest) {
-        prefs.edit().remove(requestKey(isMax, request)).apply()
+        val key = requestKey(isMax, request)
+        prefs.edit().remove(key).remove("deferred_$key").apply()
     }
 
     fun approveChatBindingRequest(isMax: Boolean, request: ChatBindingRequest): Boolean {
         if (!prefs.contains(requestKey(isMax, request))) return false
         val (chatId, topic, supplyOnly) = request
+        if (!isMax && isTelegramChatBlocked(chatId)) return false
         if (supplyOnly && !hasOrderChat(isMax, chatId) && !hasSupplyChat(isMax, chatId)) return false
         if (isMax) {
             if (!supplyOnly) registerMaxOrdersChat(chatId, topic)
@@ -323,6 +343,65 @@ class PreferencesManager(context: Context) {
 
     fun getChatTitle(isMax: Boolean, chatId: String): String? =
         prefs.getString("chat_title_${isMax}_$chatId", null)
+
+    fun getTelegramBotName(): String? = prefs.getString("telegram_bot_name_${getBotId()}", null)
+
+    fun saveTelegramBotName(token: String, name: String) {
+        if (token == getBotToken()) {
+            prefs.edit().putString("telegram_bot_name_${getBotId()}", name).apply()
+        }
+    }
+
+    private fun telegramDirectoryPrefix() = "telegram_known_${getBotId()}_"
+
+    fun getKnownTelegramChatIds(): Set<String> {
+        val prefix = telegramDirectoryPrefix()
+        val hidden = prefs.getStringSet(hiddenTelegramChatsKey(), emptySet()).orEmpty()
+        return prefs.all.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet() - hidden
+    }
+
+    private fun hiddenTelegramChatsKey() = "telegram_hidden_chats_${getBotId()}"
+
+    fun hideTelegramChatFromDirectory(chatId: String) {
+        val key = hiddenTelegramChatsKey()
+        val hidden = prefs.getStringSet(key, emptySet()).orEmpty()
+        prefs.edit().putStringSet(key, hidden + chatId).apply()
+    }
+
+    fun showTelegramChatInDirectory(chatId: String) {
+        val key = hiddenTelegramChatsKey()
+        val hidden = prefs.getStringSet(key, emptySet()).orEmpty()
+        prefs.edit().putStringSet(key, hidden - chatId).apply()
+    }
+
+    fun rememberTelegramChat(token: String, chatId: String, title: String?, supportsTopics: Boolean) {
+        if (token != getBotToken()) return
+        val editor = prefs.edit().putBoolean(telegramDirectoryPrefix() + chatId, true)
+        if (!title.isNullOrBlank()) editor.putString("chat_title_false_$chatId", title)
+        if (supportsTopics) editor.putBoolean("telegram_topics_$chatId", true)
+        editor.apply()
+    }
+
+    fun forgetTelegramChat(chatId: String) {
+        prefs.edit().remove(telegramDirectoryPrefix() + chatId).apply()
+        removeChatId(chatId)
+        getChatBindingRequests(false).filter { it.chatId == chatId }
+            .forEach { dismissChatBindingRequest(false, it) }
+    }
+
+    fun getBlockedTelegramChatIds(): Set<String> =
+        prefs.getStringSet("telegram_blocked_chat_ids", emptySet()).orEmpty().toSet()
+
+    fun isTelegramChatBlocked(chatId: String): Boolean = chatId in getBlockedTelegramChatIds()
+
+    fun blockTelegramChat(chatId: String) {
+        prefs.edit().putStringSet("telegram_blocked_chat_ids", getBlockedTelegramChatIds() + chatId).apply()
+        forgetTelegramChat(chatId)
+    }
+
+    fun unblockTelegramChat(chatId: String) {
+        prefs.edit().putStringSet("telegram_blocked_chat_ids", getBlockedTelegramChatIds() - chatId).apply()
+    }
 
     fun hasOrderChat(isMax: Boolean, chatId: String): Boolean =
         if (isMax) chatId in getMaxOrdersChats() else chatId in getOrdersChatIds()

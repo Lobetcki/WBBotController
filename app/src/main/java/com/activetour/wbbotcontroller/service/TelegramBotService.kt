@@ -58,6 +58,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private lateinit var telegramClient: OkHttpTelegramClient
+    private var activeTelegramToken = ""
     private lateinit var botApplication: TelegramBotsLongPollingApplication
     private lateinit var preferencesManager: PreferencesManager
 
@@ -132,6 +133,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             }
 
             Log.d(TAG, "startBot: создание OkHttpTelegramClient...")
+            activeTelegramToken = token
             telegramClient = OkHttpTelegramClient(token)
             Log.d(TAG, "✅ startBot: OkHttpTelegramClient создан")
 
@@ -142,7 +144,8 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     Log.d(TAG, "✅ startBot: TelegramBotsLongPollingApplication создан")
 
                     Log.d(TAG, "startBot: регистрация бота...")
-                    telegramClient.execute(GetMe())
+                    val bot = telegramClient.execute(GetMe())
+                    preferencesManager.saveTelegramBotName(token, telegramBotDisplayName(bot))
                     @Suppress("DEPRECATION")
                     val packageInfo = packageManager.getPackageInfo(packageName, 0)
                     val updated = preferencesManager.hasPendingAppUpdate(
@@ -387,12 +390,21 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      * Обработка входящих сообщений и кнопок от Telegram
      */
     override fun consume(update: Update) {
+        if (activeTelegramToken != preferencesManager.getBotToken()) return
         update.myChatMember?.let { membership ->
-            if (membership.newChatMember.status in setOf("left", "kicked")) {
-                val chatId = membership.chat.id.toString()
-                preferencesManager.removeChatId(chatId)
-                preferencesManager.getChatBindingRequests(false).filter { it.chatId == chatId }
-                    .forEach { preferencesManager.dismissChatBindingRequest(false, it) }
+            val chat = membership.chat
+            val chatId = chat.id.toString()
+            when (membership.newChatMember.status) {
+                "left", "kicked" -> preferencesManager.forgetTelegramChat(chatId)
+                "member", "administrator", "creator" -> {
+                    if (!preferencesManager.isTelegramChatBlocked(chatId) &&
+                        chat.type in setOf("group", "supergroup", "private")
+                    ) {
+                        preferencesManager.rememberTelegramChat(
+                            activeTelegramToken, chatId, chat.title ?: chat.firstName, chat.isForum == true
+                        )
+                    }
+                }
             }
             return
         }
@@ -519,6 +531,13 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             if (update.hasMessage() && update.message.hasText()) {
 
                 val chatId = update.message.chatId.toString()
+                if (preferencesManager.isTelegramChatBlocked(chatId)) return
+                val chat = update.message.chat
+                val chatTitle = chat.title ?: listOfNotNull(chat.firstName, chat.lastName)
+                    .joinToString(" ").ifBlank { chat.userName.orEmpty() }
+                preferencesManager.rememberTelegramChat(
+                    activeTelegramToken, chatId, chatTitle, chat.isForum == true
+                )
                 val rawText = update.message.text.trim()
                 val text = rawText.substringBefore("@").trim()
                 val threadId = update.message.messageThreadId // <-- Получаем ID подгруппы
@@ -538,13 +557,21 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     val request = PreferencesManager.ChatBindingRequest(
                         chatId, target.threadId, supplyRequest,
                         target.threadId > 0 || update.message.chat.isForum == true,
-                        update.message.chat.title,
+                        chatTitle,
                         update.message.from?.id?.toString()
                     )
                     if (preferencesManager.requestChatBinding(false, request)) {
                         Log.i(TAG, "Запрос привязки Telegram. Чат $chatId, тема ${target.threadId}.")
-                        SystemJournal.publish(Notice.BINDING_REQUEST)
+                        SystemJournal.publish(Notice.TELEGRAM_BINDING_REQUEST)
+                        val content = if (supplyRequest) "стикеры, QR-коды и листы подбора"
+                            else "заказы и документы поставок"
+                        val topic = if (target.threadId > 0) ", тема ${target.threadId}" else ""
+                        showAndroidNotification(
+                            "Запрос доступа Telegram",
+                            "${chatTitle.ifBlank { "Чат $chatId" }}$topic хочет получать $content. Нажмите, чтобы ответить."
+                        )
                     }
+                    if (preferencesManager.isTelegramChatBlocked(chatId)) return
                     reply(
                         target,
                         "Заявка отправлена. После подтверждения владельцем меню станет доступно.\n\n" +
@@ -950,6 +977,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             val notification = NotificationCompat.Builder(this, "bot_notifications")
                 .setContentTitle(title)
                 .setContentText(content)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(content))
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
