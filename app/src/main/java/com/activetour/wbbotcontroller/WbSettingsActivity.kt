@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.activetour.wbbotcontroller.ui.theme.WBBotControllerTheme
@@ -154,7 +155,7 @@ fun WbSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("💾 Сохранить настройки WB")
+                Text("Сохранить настройки Wildberries")
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -180,14 +181,14 @@ fun WbSettingsScreen(
             ) {
                 Icon(Icons.Default.Info, contentDescription = null)
                 Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                Text("ℹ️ Как получить базовый токен WB")
+                Text("Как получить базовый токен Wildberries")
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // === Wildberries API Credentials ===
             Text(
-                text = "📦 Wildberries API",
+                text = "Подключение кабинета продавца",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
@@ -198,11 +199,11 @@ fun WbSettingsScreen(
                     wbApiToken = it
                     isModified = true
                 },
-                label = { Text("API Токен WB") },
+                label = { Text("Базовый токен Wildberries") },
                 placeholder = { Text("Введите базовый токен из кабинета WB") },
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Обязательное поле для получения заказов и поставок") }
+                supportingText = { Text("Ключ доступа к заказам и поставкам") }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -227,7 +228,7 @@ fun WbSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("💾 Сохранить настройки WB")
+                Text("Сохранить настройки Wildberries")
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -246,18 +247,20 @@ fun WbSettingsScreen(
     if (showTokenInfoDialog) {
         AlertDialog(
             onDismissRequest = { showTokenInfoDialog = false },
-            title = { Text("ℹ️ Как получить базовый токен Wildberries API") },
+            title = { Text("Как получить базовый токен Wildberries") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        text = "Пошаговая инструкция для кабинета продавца WB:\n\n" +
-                                "1. Зайдите в личный кабинет продавца Wildberries (seller.wildberries.ru).\n" +
-                                "2. В правом верхнем углу нажмите на имя профиля или наименование компании.\n" +
-                                "3. Перейдите в раздел «Настройки» → «Доступ к API» (Интеграции по API).\n" +
-                                "4. Нажмите кнопку «Создать новый токен».\n" +
-                                "5. Введите название токена (например, WBBotController).\n" +
-                                "6. Выберите категории: «Маркетплейс», «Статистика» и «Контент» с правами «Чтение и запись».\n" +
-                                "7. Нажмите «Создать токен» и скопируйте полученный ключ в поле выше.",
+                        text = "1. Войдите в кабинет продавца на seller.wildberries.ru как владелец.\n" +
+                                "2. Откройте «Интеграции по API» и нажмите «Создать новый токен».\n" +
+                                "3. На вкладке «Для интеграции вручную» выберите «Базовый токен». " +
+                                "Выберите категорию «Маркетплейс» и доступ «Чтение и запись», чтобы получать заказы " +
+                                "и работать с поставками.\n" +
+                                "4. Скопируйте ключ сразу после создания, вставьте его в поле «Базовый токен Wildberries» " +
+                                "и нажмите «Сохранить настройки Wildberries». Храните токен в секрете.\n\n" +
+                                stringResource(R.string.token_storage_notice) + " " +
+                                "При стандартных настройках приложение отправляет токен напрямую в Wildberries " +
+                                "по HTTPS для авторизации. Если изменить адрес API, запрос с токеном уйдёт на указанный адрес.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }

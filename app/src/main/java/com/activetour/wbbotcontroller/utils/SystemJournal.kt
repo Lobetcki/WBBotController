@@ -29,7 +29,6 @@ object SystemJournal {
         val id: Long,
         val time: Long,
         val priority: Int,
-        val tag: String,
         val message: String
     )
 
@@ -51,7 +50,8 @@ object SystemJournal {
         val tag: String,
         val text: String,
         val time: Long,
-        val outgoing: Boolean = false
+        val outgoing: Boolean = false,
+        val userVisible: Boolean = false
     )
 
     @Volatile
@@ -75,11 +75,13 @@ object SystemJournal {
     }
 
     fun record(priority: Int, tag: String, safeMessage: String) {
-        val message = PendingMessage(priority, tag, safeMessage, System.currentTimeMillis())
-        if (priority >= Log.INFO && safeMessage.isNotBlank() &&
-            foregroundMessages?.trySend(message)?.isSuccess == true
-        ) return
-        save(message)
+        save(PendingMessage(priority, tag, safeMessage, System.currentTimeMillis()))
+    }
+
+    fun publish(notice: UserJournalMessage) {
+        val priority = if (notice.warning) Log.WARN else Log.INFO
+        val message = PendingMessage(priority, "Журнал", notice.text, System.currentTimeMillis(), userVisible = true)
+        if (foregroundMessages?.trySend(message)?.isSuccess != true) save(message)
     }
 
     private fun isMenuOrCancellation(text: String): Boolean =
@@ -111,11 +113,12 @@ object SystemJournal {
                     put("time", message.time)
                     put("priority", message.priority)
                     put("tag", message.tag)
+                    put("user_visible", if (message.userVisible) 1 else 0)
                     put("message", if (message.outgoing) message.text else message.text.take(4_000))
                 }
                 db.insertOrThrow("messages", null, values)
                 database.prune(db)
-                revision++
+                if (message.userVisible) revision++
             }
         }
     }
@@ -125,18 +128,12 @@ object SystemJournal {
         val db = database.writableDatabase
         database.prune(db)
         db.rawQuery(
-            "SELECT id, time, priority, tag, message FROM messages ORDER BY time DESC, id DESC",
+            "SELECT id, time, priority, message FROM messages WHERE user_visible = 1 ORDER BY time DESC, id DESC",
             null
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    val tag = cursor.getString(3)
-                    val message = cursor.getString(4)
-                    if ((tag == "Telegram" || tag == "MAX") && message.startsWith("Отправлено в чат ") &&
-                        isMenuOrCancellation(message.substringAfter('\n', ""))
-                    ) continue
-                    if (tag == "TelegramBotService" && message.endsWith("data=cmd_cancel")) continue
-                    add(Entry(cursor.getLong(0), cursor.getLong(1), cursor.getInt(2), tag, message))
+                    add(Entry(cursor.getLong(0), cursor.getLong(1), cursor.getInt(2), cursor.getString(3)))
                 }
             }
         }
@@ -145,7 +142,7 @@ object SystemJournal {
     suspend fun clear() = withContext(Dispatchers.IO) {
         val database = storage ?: return@withContext
         writer.submit {
-            database.writableDatabase.delete("messages", null, null)
+            database.writableDatabase.delete("messages", "user_visible = 1", null)
             revision++
         }.get()
         Unit
@@ -160,7 +157,7 @@ object SystemJournal {
     }
 
     private class Storage(context: Context) : SQLiteOpenHelper(
-        context, File(context.noBackupFilesDir, "system_messages.db").absolutePath, null, 1
+        context, File(context.noBackupFilesDir, "system_messages.db").absolutePath, null, 2
     ) {
         private val prefs = context.getSharedPreferences("bot_prefs", Context.MODE_PRIVATE)
 
@@ -182,21 +179,35 @@ object SystemJournal {
                     time INTEGER NOT NULL,
                     priority INTEGER NOT NULL,
                     tag TEXT NOT NULL,
-                    message TEXT NOT NULL
+                    message TEXT NOT NULL,
+                    user_visible INTEGER NOT NULL DEFAULT 0
                 )"""
             )
             db.execSQL("CREATE INDEX messages_time ON messages(time)")
+            createVisibilityIndex(db)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN user_visible INTEGER NOT NULL DEFAULT 0")
+                createVisibilityIndex(db)
+            }
+        }
+
+        private fun createVisibilityIndex(db: SQLiteDatabase) {
+            db.execSQL("CREATE INDEX messages_visibility ON messages(user_visible, id)")
+        }
 
         fun prune(db: SQLiteDatabase) {
             val cutoff = System.currentTimeMillis() - retentionMillis
             db.delete("messages", "time <= ?", arrayOf(cutoff.toString()))
-            db.execSQL(
-                "DELETE FROM messages WHERE id < (SELECT id FROM messages ORDER BY time DESC, id DESC LIMIT 1 OFFSET ?)",
-                arrayOf(MAX_ENTRIES - 1)
-            )
+            for (visibility in 0..1) {
+                db.execSQL(
+                    """DELETE FROM messages WHERE user_visible = ? AND id <
+                       (SELECT id FROM messages WHERE user_visible = ? ORDER BY id DESC LIMIT 1 OFFSET ?)""",
+                    arrayOf(visibility, visibility, MAX_ENTRIES - 1)
+                )
+            }
         }
     }
 }

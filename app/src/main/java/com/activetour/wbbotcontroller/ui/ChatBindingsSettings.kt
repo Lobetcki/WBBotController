@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.activetour.wbbotcontroller.utils.PreferencesManager
+import com.activetour.wbbotcontroller.utils.SystemJournal
+import com.activetour.wbbotcontroller.utils.UserJournalMessage
 
 private data class ChatBinding(
     val chatId: String,
@@ -64,10 +66,18 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
                         Text(if (request.supplyOnly) "Перенос документов поставок" else "Заказы и документы поставок")
                         val canApprove = !request.supplyOnly || prefs.hasOrderChat(isMax, request.chatId) ||
                             prefs.hasSupplyChat(isMax, request.chatId)
-                        TextButton(enabled = canApprove, onClick = { prefs.approveChatBindingRequest(isMax, request) }) {
+                        TextButton(enabled = canApprove, onClick = {
+                            val approved = prefs.approveChatBindingRequest(isMax, request)
+                            SystemJournal.publish(
+                                if (approved) UserJournalMessage.BINDING_APPROVED else UserJournalMessage.BINDING_SAVE_FAILED
+                            )
+                        }) {
                             Text("Подтвердить")
                         }
-                        TextButton(onClick = { prefs.dismissChatBindingRequest(isMax, request) }) {
+                        TextButton(onClick = {
+                            prefs.dismissChatBindingRequest(isMax, request)
+                            SystemJournal.publish(UserJournalMessage.BINDING_REJECTED)
+                        }) {
                             Text("Отклонить")
                         }
                     }

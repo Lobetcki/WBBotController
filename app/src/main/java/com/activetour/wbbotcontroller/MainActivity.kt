@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,7 +44,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.activetour.wbbotcontroller.utils.SystemJournal
+import com.activetour.wbbotcontroller.utils.UserJournalMessage as Notice
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.activetour.wbbotcontroller.ui.AppHelpDialog
 import com.activetour.wbbotcontroller.ui.SystemMessagesDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.activetour.wbbotcontroller.service.TelegramBotService
 import com.activetour.wbbotcontroller.ui.theme.WBBotControllerTheme
@@ -94,6 +98,9 @@ class MainActivity : ComponentActivity() {
             checkPermissions()
             Log.d(TAG, "checkPermissions OK")
 
+            @Suppress("DEPRECATION")
+            val appVersion = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+
             setContent {
                 WBBotControllerTheme {
                     val isBotRunning by TelegramBotService.runningState.collectAsState()
@@ -116,18 +123,30 @@ class MainActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.background
                     ) {
                         Box {
-                            BotControlScreen(
-                                isBotRunning = isBotRunning,
-                                onStartBot = { startBot() },
-                                onStopBot = { stopBot() },
-                                onSaveSettings = { token -> saveSettings(token) },
-                                onCheckNow = { checkNow() },
-                                onGetQRCodesAndStickers = { count -> sendToDeliveryAndGetQRCodes(count) },
-                                onOpenSettings = { openSettings() },
-                                onOpenSystemMessages = { showSystemMessages = true },
-                                getBotToken = { preferencesManager.getBotToken() },
-                                getCargoSpacesCount = { preferencesManager.getNumberCargoSpaces() }
-                            )
+                            Column(
+                                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                BotControlScreen(
+                                    isBotRunning = isBotRunning,
+                                    onStartBot = { startBot() },
+                                    onStopBot = { stopBot() },
+                                    onSaveSettings = { token -> saveSettings(token) },
+                                    onCheckNow = { checkNow() },
+                                    onGetQRCodesAndStickers = { count -> sendToDeliveryAndGetQRCodes(count) },
+                                    onOpenSettings = { openSettings() },
+                                    getBotToken = { preferencesManager.getBotToken() },
+                                    getCargoSpacesCount = { preferencesManager.getNumberCargoSpaces() },
+                                    modifier = Modifier.weight(1f),
+                                    onOpenSystemMessages = { showSystemMessages = true }
+                                )
+                                Text(
+                                    text = stringResource(R.string.app_version_label, appVersion),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             SnackbarHost(
                                 hostState = snackbarHost,
                                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
@@ -174,6 +193,7 @@ class MainActivity : ComponentActivity() {
 
             if (token.isEmpty()) {
                 Log.w(TAG, "startBot: токен пуст!")
+                SystemJournal.publish(Notice.TELEGRAM_TOKEN_MISSING)
                 android.widget.Toast.makeText(
                     this,
                     "Сначала настройте токен бота",
@@ -200,6 +220,7 @@ class MainActivity : ComponentActivity() {
             Log.e(TAG, "startBot: ОШИБКА!", e)
             preferencesManager.setBotEnabled(false)
             preferencesManager.reportBotError("Не удалось запустить Telegram-бота.")
+            SystemJournal.publish(Notice.START_FAILED)
         }
     }
 
@@ -212,17 +233,20 @@ class MainActivity : ComponentActivity() {
             startService(serviceIntent)
         } catch (e: Exception) {
             Log.e(TAG, "stopBot: ОШИБКА!", e)
+            SystemJournal.publish(Notice.STOP_FAILED)
         }
     }
 
     private fun checkNow() {
         if (!TelegramBotService.isRunning) {
             Log.w(TAG, "Сначала нажмите «Включить бот».")
+            SystemJournal.publish(Notice.BOT_REQUIRED)
             return
         }
 
         if (preferencesManager.getAllChatIds().isEmpty()) {
             Log.w(TAG, "Проверка заказов недоступна. Отправьте СТАРТ в чате Telegram, чтобы привязать чат.")
+            SystemJournal.publish(Notice.CHAT_REQUIRED)
             return
         }
 
@@ -235,16 +259,19 @@ class MainActivity : ComponentActivity() {
     private fun sendToDeliveryAndGetQRCodes(cargoSpaces: Int) {
         if (!TelegramBotService.isRunning) {
             Log.w(TAG, "Сначала нажмите «Включить бот».")
+            SystemJournal.publish(Notice.BOT_REQUIRED)
             return
         }
         if (cargoSpaces <= 0) {
             Log.w(TAG, "Запрос QR-кодов отклонён. Укажите количество коробок больше нуля.")
+            SystemJournal.publish(Notice.BOX_COUNT_REQUIRED)
             Toast.makeText(this, "⚠️ Количество коробок должно быть больше 0!", Toast.LENGTH_LONG).show()
             return
         }
         preferencesManager.setNumberCargoSpaces(cargoSpaces)
         if (preferencesManager.getAllChatIds().isEmpty()) {
             Log.w(TAG, "Запрос QR-кодов недоступен. Чат Telegram ещё не привязан.")
+            SystemJournal.publish(Notice.DOCUMENT_CHAT_MISSING)
             Toast.makeText(this, "Бот не активирован в чате Telegram", Toast.LENGTH_SHORT).show()
             return
         }
@@ -285,27 +312,38 @@ fun BotControlScreen(
     onCheckNow: () -> Unit,
     onGetQRCodesAndStickers: (Int) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenSystemMessages: () -> Unit = {},
     getBotToken: () -> String,
-    getCargoSpacesCount: () -> Int
+    getCargoSpacesCount: () -> Int,
+    modifier: Modifier = Modifier,
+    onOpenSystemMessages: () -> Unit = {}
 ) {
+    var showHelpDialog by rememberSaveable { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showCargoDialog by remember { mutableStateOf(false) }
     var tempToken by remember { mutableStateOf(getBotToken()) }
     var cargoSpacesInput by remember { mutableStateOf(getCargoSpacesCount().toString()) }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "🤖 WB Bot Controller",
+            text = "WB Bot Controller",
             style = MaterialTheme.typography.headlineLarge,
-            modifier = Modifier.padding(bottom = 16.dp)
+            modifier = Modifier.padding(bottom = 8.dp)
         )
+        Text(
+            text = "Заказы Wildberries, стикеры и QR-коды в рабочем чате Telegram.",
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center
+        )
+        TextButton(onClick = { showHelpDialog = true }) {
+            Text("Как пользоваться")
+        }
+        Spacer(modifier = Modifier.height(8.dp))
 
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -405,24 +443,41 @@ fun BotControlScreen(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = "ℹ️ Информация",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Краткая памятка",
+                    style = MaterialTheme.typography.titleSmall
                 )
-                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• Бот автоматически проверяет заказы каждые 15 минут\n" +
-                            "• Для активации отправьте команду СТАРТ в Telegram (по умолчанию туда будут приходить заказы и материалы поставок)\n" +
-                            "• Если вы хотите выводить листы подбора, стикеры и QR-коды в отдельном подчате — отправьте команду ПОСТАВКА в нужной теме\n" +
-                            "• Для работы требуются интернет и API-токены Telegram и Wildberries\n" +
-                            "• Все токены и настройки хранятся только на Вашем устройстве",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "• Пока бот включён и телефон в сети, приложение проверяет заказы в фоне. " +
+                        "Интервал по умолчанию — 15 минут. Его можно изменить в настройках Telegram.\n\n" +
+                        "• Напишите СТАРТ в рабочем чате или теме Telegram и подтвердите заявку в приложении. " +
+                        "Туда будут приходить заказы и документы поставок.\n\n" +
+                        "• Чтобы перенести стикеры, QR-коды и листы подбора в другую тему той же группы, " +
+                        "напишите там ПОСТАВКА и подтвердите заявку.\n\n" +
+                        "• " + stringResource(R.string.chat_menu_hint) + "\n\n" +
+                        "• Для работы нужны интернет и токены Telegram и Wildberries. " +
+                        "Как получить токены, объясняется в настройках. Токены сохраняются на этом телефоне " +
+                        "и передаются соответствующим сервисам для авторизации.",
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showHelpDialog) {
+        AppHelpDialog(
+            onDismiss = { showHelpDialog = false },
+            onOpenSettings = {
+                showHelpDialog = false
+                onOpenSettings()
+            }
+        )
     }
 
     if (showSettingsDialog) {

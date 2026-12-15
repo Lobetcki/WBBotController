@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -182,7 +183,7 @@ fun TelegramSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("💾 Сохранить настройки Telegram")
+                Text("Сохранить настройки Telegram")
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -208,14 +209,14 @@ fun TelegramSettingsScreen(
             ) {
                 Icon(Icons.Default.Info, contentDescription = null)
                 Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                Text("ℹ️ Как получить токен Telegram")
+                Text("Как получить токен Telegram")
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // === Telegram Bot Credentials ===
             Text(
-                text = "🤖 Telegram Бот",
+                text = "Бот Telegram",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
@@ -230,7 +231,7 @@ fun TelegramSettingsScreen(
                 placeholder = { Text("Введите токен от @BotFather") },
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Обязательное поле для Telegram") }
+                supportingText = { Text("Токен, с помощью которого приложение управляет вашим ботом") }
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -238,35 +239,11 @@ fun TelegramSettingsScreen(
             ChatBindingsSettings(preferencesManager, isMax = false)
 
             Spacer(modifier = Modifier.height(16.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "💡 О работе с чатами Telegram",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "• Chat ID и ID подчатов определяются автоматически при отправке команд боту\n" +
-                                "• Команда СТАРТ активирует бота и привязывает вся информацию (заказы, стикеры, QR-коды, листы подбора) к текущему подчату/чату\n" +
-                                "• Команда ПОСТАВКА перенаправляет стикеры, QR-коды и листы подбора в нужную тему\n" +
-                                "• Вы также можете вручную изменить или очистить ID подчатов выше",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider()
 
             // === Application Settings ===
             Text(
-                text = "⚙️ Настройки интервала",
+                text = "Автоматическая проверка заказов",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
@@ -277,10 +254,10 @@ fun TelegramSettingsScreen(
                     checkInterval = it
                     isModified = true
                 },
-                label = { Text("Интервал проверки Telegram (минуты)") },
+                label = { Text("Интервал проверки заказов, мин") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("По умолчанию: 15 минут. Минимальный: 15 минут") }
+                supportingText = { Text("Минимум 15 минут. Время фоновой проверки определяет Android.") }
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -291,7 +268,33 @@ fun TelegramSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("💾 Сохранить настройки Telegram")
+                Text("Сохранить настройки Telegram")
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "Памятка по рабочему чату",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "• Добавьте бота в рабочую группу через «Добавить участников».\n" +
+                                "• Включите бота и напишите СТАРТ в чате или теме для заказов.\n" +
+                                "• Хотите получать стикеры, QR-коды и листы подбора в другой теме этой группы? " +
+                                "Напишите там ПОСТАВКА.\n" +
+                                "• Подтверждайте заявки на этом экране в разделе «Заявки на привязку».\n" +
+                                "• " + stringResource(R.string.chat_menu_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -310,16 +313,38 @@ fun TelegramSettingsScreen(
     if (showTokenInfoDialog) {
         AlertDialog(
             onDismissRequest = { showTokenInfoDialog = false },
-            title = { Text("ℹ️ Как получить токен Telegram Бота") },
+            title = { Text("Как получить токен Telegram") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        text = "Пошаговая инструкция:\n\n" +
-                                "1. Найдите в Telegram официального бота @BotFather.\n" +
-                                "2. Напишите ему команду /newbot.\n" +
-                                "3. Введите название бота (например, Мой Склад WB).\n" +
-                                "4. Введите уникальный юзернейм бота, оканчивающийся на bot или _bot (например, my_wb_controller_bot).\n" +
-                                "5. Скопируйте полученный HTTP API токен и вставьте в поле выше.",
+                        text = "ШАГ 1. СОЗДАНИЕ БОТА\n" +
+                                "1. Откройте Telegram и найдите официального бота @BotFather " +
+                                "(у него синяя галочка).\n" +
+                                "2. Отправьте ему команду /newbot.\n" +
+                                "3. Задайте уникальное название бота (например, «Мои заказы») — это то, что увидят люди.\n" +
+                                "4. Задайте уникальное имя пользователя, которое заканчивается на bot " +
+                                "(например, my_orders_bot). Если имя занято, попробуйте другое.\n" +
+                                "5. @BotFather пришлёт длинный токен (ключ). Скопируйте его, вставьте " +
+                                "в поле «Токен бота Telegram» и нажмите «Сохранить настройки Telegram». " +
+                                "Никому не показывайте этот токен. Все токены хранятся на Вашем устройстве в этом приложении\n\n" +
+
+                                "ШАГ 2. ДОБАВЛЕНИЕ БОТА В ЧАТ/ГРУППУ\n" +
+                                "1. В @BotFather отправьте команду /setprivacy, выберите своего бота " +
+                                "и нажмите Disable. Это отключит режим приватности — иначе бот не увидит " +
+                                "сообщения в группе. Используйте закрытую рабочую группу.\n\n" +
+
+                                "2. " + stringResource(R.string.telegram_add_bot_to_group) + " " +
+                                "Если бот уже в группе, после изменения настройки удалите его и добавьте снова. " +
+                                "Имя пользователя бота можно посмотреть через /mybots в @BotFather.\n\n" +
+
+                                "ШАГ 3. ЗАПУСК БОТА В ПРИЛОЖЕНИИ\n" +
+                                "1. На главном экране нажмите «Включить бот».\n" +
+                                "2. В чате Telegram или теме(подчате) где хотите получать информацию о заказах напишите СТАРТ или /start.\n" +
+                                "3. Подтвердите заявку в приложении.\n\n" +
+
+                                stringResource(R.string.token_storage_notice) + " " +
+                                "Для авторизации приложение отправляет токен напрямую в Telegram по HTTPS. " +
+                                "Храните токен в секрете. ",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }

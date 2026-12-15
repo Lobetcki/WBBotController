@@ -6,6 +6,7 @@ import com.activetour.wbbotcontroller.utils.AppLog as Log
 import com.activetour.wbbotcontroller.model.StickerForOrder
 import com.activetour.wbbotcontroller.model.WBOrder
 import com.activetour.wbbotcontroller.utils.PreferencesManager
+import com.activetour.wbbotcontroller.utils.UserJournalMessage
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
@@ -223,7 +224,8 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     data class DeliveryResult(
         val success: Boolean,
         val errorMessage: String?,
-        val userMessage: String? = null
+        val userMessage: String? = null,
+        val journalNotice: UserJournalMessage? = null
     )
 
     private fun parseWbError(responseBody: String, responseCode: Int): String {
@@ -469,7 +471,9 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         }
         if (blockedMessage != null) {
             Log.w(TAG, "Поставка $supplyId. $blockedMessage")
-            return@withContext DeliveryResult(false, blockedMessage, userMessage = blockedMessage)
+            val notice = if (boxIds == null) UserJournalMessage.BOX_CHECK_FAILED
+                else UserJournalMessage.BOXES_NOT_REGISTERED
+            return@withContext DeliveryResult(false, blockedMessage, blockedMessage, notice)
         }
         val actualTrbxCount = checkNotNull(boxIds).distinct().size
         val token = prefs.getWbApiToken()
