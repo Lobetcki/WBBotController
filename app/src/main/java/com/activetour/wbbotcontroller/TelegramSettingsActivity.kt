@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -95,6 +96,7 @@ fun TelegramSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     var botName by remember(preferencesManager) { mutableStateOf(preferencesManager.getTelegramBotName()) }
     DisposableEffect(preferencesManager) {
         val unregister = preferencesManager.observeChatBindings {
@@ -361,6 +363,11 @@ fun TelegramSettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showTokenInfoDialog = false }) {
                     Text("Понятно")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { uriHandler.openUri(PreferencesManager.TELEGRAM_TOKEN_GUIDE_URL) }) {
+                    Text("Инструкция Telegram")
                 }
             }
         )

@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -90,6 +91,7 @@ fun WbSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
 
     var wbApiToken by remember { mutableStateOf(preferencesManager.getWbApiToken()) }
 
@@ -207,19 +209,19 @@ fun WbSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 supportingText = { Text("Ключ доступа к заказам и поставкам") }
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = {
-                    val intent = Intent(context, UrlSettingsActivity::class.java)
-                    context.startActivity(intent)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-            ) {
-                Text("🔗 Настройка URL адресов API WB")
-            }
+//
+//            Spacer(modifier = Modifier.height(16.dp))
+//
+//            Button(
+//                onClick = {
+//                    val intent = Intent(context, UrlSettingsActivity::class.java)
+//                    context.startActivity(intent)
+//                },
+//                modifier = Modifier.fillMaxWidth(),
+//                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+//            ) {
+//                Text("🔗 Настройка URL адресов API WB")
+//            }
 
             Spacer(modifier = Modifier.height(24.dp))
             HorizontalDivider()
@@ -270,6 +272,11 @@ fun WbSettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showTokenInfoDialog = false }) {
                     Text("Понятно")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { uriHandler.openUri(PreferencesManager.WB_TOKEN_GUIDE_URL) }) {
+                    Text("Инструкция Wildberries")
                 }
             }
         )
