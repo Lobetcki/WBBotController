@@ -349,7 +349,8 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
             if (success) {
                 val message = buildString {
-                    appendLine("В $supplyType поставку: $supplyId добавлены заказы:")
+                    val supplyNumber = preferencesManager.getSupplyNumber(supplyId)
+                    appendLine("В $supplyType поставку №$supplyNumber: $supplyId добавлены заказы:")
                     appendLine(ordersMessage)
                     appendLine("В поставке заказов: $countOrders")
                 }
