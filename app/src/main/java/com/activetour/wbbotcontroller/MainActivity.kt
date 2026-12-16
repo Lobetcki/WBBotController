@@ -419,7 +419,7 @@ fun BotControlScreen(
                 showCargoDialog = true
             },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
         ) {
             Text("🏷 Получить QR-коды и стикеры поставки")
         }
