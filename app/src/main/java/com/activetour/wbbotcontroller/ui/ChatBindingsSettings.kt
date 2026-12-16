@@ -41,7 +41,6 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
     var chatToRemove by remember { mutableStateOf<String?>(null) }
     var requests by remember { mutableStateOf(emptyList<PreferencesManager.ChatBindingRequest>()) }
     var token by remember { mutableStateOf("") }
-    var botName by remember { mutableStateOf<String?>(null) }
     var candidates by remember { mutableStateOf(emptyList<String>()) }
     var blocked by remember { mutableStateOf(emptyList<String>()) }
     var showPicker by remember { mutableStateOf(false) }
@@ -51,18 +50,21 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
             if (isMax) requests = prefs.getChatBindingRequests(true)
             else {
                 token = prefs.getBotToken()
-                botName = prefs.getTelegramBotName()
                 blocked = prefs.getBlockedTelegramChatIds().sorted()
                 candidates = (prefs.getKnownTelegramChatIds() - prefs.getOrdersChatIds() -
-                    prefs.getSupplyChatIds() - blocked.toSet()).sorted()
+                    prefs.getSupplyChatIds() - prefs.getPausedChatRoles(false, false).keys -
+                    prefs.getPausedChatRoles(false, true).keys - blocked.toSet()).sorted()
             }
             val orders = if (isMax) prefs.getMaxOrdersChats()
                 else prefs.getOrdersChatIds().associateWith(prefs::getOrdersThreadId)
             val supplies = if (isMax) prefs.getMaxSupplyChats()
                 else prefs.getSupplyChatIds().associateWith(prefs::getSupplyThreadId)
-            bindings = (orders.keys + supplies.keys).sorted().map { chatId ->
+            val pausedOrders = prefs.getPausedChatRoles(isMax, supply = false)
+            val pausedSupplies = prefs.getPausedChatRoles(isMax, supply = true)
+            bindings = (orders.keys + supplies.keys + pausedOrders.keys + pausedSupplies.keys).sorted().map { chatId ->
                 ChatBinding(chatId, prefs.getChatTitle(isMax, chatId), orders[chatId], supplies[chatId],
-                    prefs.supportsChatTopics(isMax, chatId, orders[chatId], supplies[chatId]))
+                    prefs.supportsChatTopics(isMax, chatId, orders[chatId] ?: pausedOrders[chatId],
+                        supplies[chatId] ?: pausedSupplies[chatId]))
             }
         }
         onDispose { unregister() }
@@ -120,11 +122,11 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
                         Text(binding.title?.let { "$it · ID $chatId" } ?: "Чат · ID $chatId",
                             style = MaterialTheme.typography.titleSmall)
                         if (binding.supportsTopics) {
-                            TopicField("ID темы заказов", binding.ordersTopic) { topic ->
+                            if (binding.ordersTopic != null) TopicField("ID темы заказов", binding.ordersTopic) { topic ->
                                 if (isMax) prefs.registerMaxOrdersChat(chatId, topic)
                                 else prefs.setOrdersThreadId(chatId, topic)
                             }
-                            TopicField("ID темы поставок", binding.supplyTopic) { topic ->
+                            if (binding.supplyTopic != null) TopicField("ID темы поставок", binding.supplyTopic) { topic ->
                                 if (isMax) prefs.registerMaxSupplyChat(chatId, topic)
                                 else prefs.setSupplyThreadId(chatId, topic)
                             }
@@ -136,10 +138,18 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
                             TextButton(onClick = { prefs.removeChatRole(isMax, chatId, supply = false) }) {
                                 Text("Отключить рассылку заказов")
                             }
+                        } else {
+                            TextButton(onClick = { prefs.enableChatRole(isMax, chatId, supply = false) }) {
+                                Text("Включить рассылку заказов")
+                            }
                         }
                         if (binding.supplyTopic != null) {
                             TextButton(onClick = { prefs.removeChatRole(isMax, chatId, supply = true) }) {
                                 Text("Отключить рассылку поставок")
+                            }
+                        } else {
+                            TextButton(onClick = { prefs.enableChatRole(isMax, chatId, supply = true) }) {
+                                Text("Включить рассылку поставок")
                             }
                         }
                         TextButton(onClick = { chatToRemove = chatId }) { Text("Удалить чат") }
@@ -148,7 +158,6 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
             }
         }
         if (!isMax) {
-            Text("Бот Telegram · ${botName ?: "имя появится после подключения"}")
             TextButton(enabled = token.isNotBlank(), onClick = { showPicker = true }) {
                 Text("Добавить чаты Telegram")
             }

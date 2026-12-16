@@ -255,6 +255,8 @@ class PreferencesManager(context: Context) {
 
     fun removeChatId(chatId: String) {
         prefs.edit()
+            .remove(pausedRolePrefix(false, false) + chatId)
+            .remove(pausedRolePrefix(false, true) + chatId)
             .putStringSet("all_chat_ids", getAllChatIds() - chatId)
             .putStringSet("orders_chat_ids", getOrdersChatIds() - chatId)
             .putStringSet("supply_chat_ids", getSupplyChatIds() - chatId)
@@ -417,12 +419,43 @@ class PreferencesManager(context: Context) {
         if (isMax) getMaxSupplyChats()[chatId] == topic
         else hasSupplyChat(false, chatId) && getSupplyThreadId(chatId) == topic
 
+    private fun pausedRolePrefix(isMax: Boolean, supply: Boolean) = "paused_chat_role_${isMax}_${supply}_"
+
+    fun getPausedChatRoles(isMax: Boolean, supply: Boolean): Map<String, Int> {
+        val prefix = pausedRolePrefix(isMax, supply)
+        return prefs.all.mapNotNull { (key, value) ->
+            if (key.startsWith(prefix) && value is Int) key.removePrefix(prefix) to value else null
+        }.toMap()
+    }
+
+    fun enableChatRole(isMax: Boolean, chatId: String, supply: Boolean) {
+        if (!isMax && isTelegramChatBlocked(chatId)) return
+        val key = pausedRolePrefix(isMax, supply) + chatId
+        val topic = prefs.getInt(key, 0)
+        when {
+            isMax && supply -> registerMaxSupplyChat(chatId, topic)
+            isMax -> registerMaxOrdersChat(chatId, topic)
+            supply -> setSupplyThreadId(chatId, topic)
+            else -> setOrdersThreadId(chatId, topic)
+        }
+        prefs.edit().remove(key).apply()
+    }
+
     fun removeChatRole(isMax: Boolean, chatId: String, supply: Boolean) {
+        val topic = when {
+            isMax && supply -> getMaxSupplyChats()[chatId]
+            isMax -> getMaxOrdersChats()[chatId]
+            supply && hasSupplyChat(false, chatId) -> getSupplyThreadId(chatId)
+            !supply && hasOrderChat(false, chatId) -> getOrdersThreadId(chatId)
+            else -> null
+        } ?: return
+        val pausedKey = pausedRolePrefix(isMax, supply) + chatId
         if (isMax) {
             val key = if (supply) "max_supply_chats" else "max_orders_chats"
             val legacyId = if (supply) getMaxSupplyChatId() else getMaxOrdersChatId()
             val retained = getRegisteredMaxChats(key) - chatId
-            val editor = prefs.edit().putStringSet(key, retained.map { (id, topic) -> "$id:$topic" }.toSet())
+            val editor = prefs.edit().putInt(pausedKey, topic)
+                .putStringSet(key, retained.map { (id, thread) -> "$id:$thread" }.toSet())
             if (legacyId.trim() == chatId) {
                 val role = if (supply) "supply" else "orders"
                 editor.remove("max_${role}_chat_id").remove("max_${role}_thread_id")
@@ -431,7 +464,7 @@ class PreferencesManager(context: Context) {
         } else {
             val role = if (supply) "supply" else "orders"
             val retained = (if (supply) getSupplyChatIds() else getOrdersChatIds()) - chatId
-            prefs.edit().putStringSet("${role}_chat_ids", retained)
+            prefs.edit().putInt(pausedKey, topic).putStringSet("${role}_chat_ids", retained)
                 .remove("${role}_thread_id_$chatId").apply()
         }
     }
@@ -599,6 +632,8 @@ class PreferencesManager(context: Context) {
 
     fun removeMaxChat(chatId: String) {
         val editor = prefs.edit().remove("max_topics_$chatId")
+            .remove(pausedRolePrefix(true, false) + chatId)
+            .remove(pausedRolePrefix(true, true) + chatId)
         for (key in listOf("max_orders_chats", "max_supply_chats")) {
             val retained = getRegisteredMaxChats(key) - chatId
             editor.putStringSet(key, retained.map { (id, topic) -> "$id:$topic" }.toSet())

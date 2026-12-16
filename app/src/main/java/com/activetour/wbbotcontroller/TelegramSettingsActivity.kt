@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +95,13 @@ fun TelegramSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    var botName by remember(preferencesManager) { mutableStateOf(preferencesManager.getTelegramBotName()) }
+    DisposableEffect(preferencesManager) {
+        val unregister = preferencesManager.observeChatBindings {
+            botName = preferencesManager.getTelegramBotName()
+        }
+        onDispose { unregister() }
+    }
 
     // Telegram Settings State
     var botToken by remember { mutableStateOf(preferencesManager.getBotToken()) }
@@ -216,7 +224,7 @@ fun TelegramSettingsScreen(
 
             // === Telegram Bot Credentials ===
             Text(
-                text = "Бот Telegram",
+                text = "Бот Telegram" + botName.orEmpty().takeIf { it.isNotBlank() }?.let { " - $it" }.orEmpty(),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
