@@ -424,9 +424,11 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         val topic = if (request.topic > 0) ", тема ${request.topic}" else ""
         val content = if (request.supplyOnly) "стикеры, QR-коды и листы подбора"
             else "заказы и документы поставок"
+        val newChat = !request.supplyOnly && !preferencesManager.isTelegramChatBound(request.chatId)
         showAndroidNotification(
-            "Запрос доступа Telegram",
-            "$name$topic хочет получать $content. Нажмите, чтобы ответить."
+            if (newChat) "Запрос на добавление чата Telegram" else "Запрос доступа Telegram",
+            if (newChat) "Чат «$name»$topic хочет подключиться к приложению. Нажмите, чтобы принять решение."
+            else "$name$topic хочет получать $content. Нажмите, чтобы ответить."
         )
     }
 

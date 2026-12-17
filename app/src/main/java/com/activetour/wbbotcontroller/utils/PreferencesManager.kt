@@ -520,6 +520,12 @@ class PreferencesManager(context: Context) {
         prefs.edit().putStringSet("telegram_blocked_chat_ids", getBlockedTelegramChatIds() - chatId).apply()
     }
 
+    /** Проверяет, есть ли чат в списке привязанных, включая приостановленные рассылки. */
+    fun isTelegramChatBound(chatId: String): Boolean =
+        hasOrderChat(false, chatId) || hasSupplyChat(false, chatId) ||
+            prefs.contains(pausedRolePrefix(false, false) + chatId) ||
+            prefs.contains(pausedRolePrefix(false, true) + chatId)
+
     /** Проверяет, включена ли рассылка заказов для чата. */
     fun hasOrderChat(isMax: Boolean, chatId: String): Boolean =
         if (isMax) chatId in getMaxOrdersChats() else chatId in getOrdersChatIds()

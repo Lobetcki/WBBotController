@@ -166,6 +166,8 @@ private fun requestDescription(prefs: PreferencesManager, pending: PreferencesMa
     val name = chatName(prefs, pending)
     return if (pending.fromMembership) {
         "Бота добавили в «$name». Разрешить получать $data в основном чате?"
+    } else if (!pending.supplyOnly && !prefs.isTelegramChatBound(pending.chatId)) {
+        "Чат «$name» ($topic) хочет подключиться к приложению и получать $data."
     } else {
         "«$name» ($topic) хочет получать $data."
     }
