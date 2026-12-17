@@ -676,10 +676,10 @@ class PreferencesManager(context: Context) {
     }
 
     /** Возвращает счётчик номеров к единице, когда активных поставок больше нет. */
-    fun resetSupplyNumbersIfAllDelivered(activeSuppliesCount: Int) {
-        if (activeSuppliesCount <= 0) {
-            prefs.edit().putInt("supply_number_index", 1).apply()
-        }
+    fun resetSupplyNumbersIfAllDelivered(activeSuppliesCount: Int): Boolean {
+        if (activeSuppliesCount > 0 || getSupplyNumberIndex() == 1) return false
+        prefs.edit().putInt("supply_number_index", 1).apply()
+        return true
     }
 
     /** Возвращает размер страницы при получении данных для листа подбора. */

@@ -303,6 +303,9 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         val delivery = WBDeliveryAndQRCodes(applicationContext)
         val supplies = checker.getActiveSupplyRecords(failOnError = true)
             .sortedByDescending { it.createdAt }
+        if (preferencesManager.resetSupplyNumbersIfAllDelivered(supplies.size)) {
+            SystemJournal.publish(Notice.SUPPLY_NUMBERING_RESET)
+        }
         val supplyOrders = supplies.associate { it.id to delivery.getOrderIdsList(it.id) }
         val sampleIds = supplyOrders.values.mapNotNull { it?.firstOrNull() }.toSet()
         val knownOrders = mutableMapOf<Long, WBOrder>()
@@ -503,7 +506,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                             val activeSupplies = supplyChecker.getActiveSupplies(failOnError = true)
 
                             if (activeSupplies.isEmpty()) {
-                                preferencesManager.resetSupplyNumbersIfAllDelivered(0)
                                 commandFailure("Нет активной поставки для передачи в доставку.", target, Notice.SUPPLY_NOT_FOUND)
                             } else if (activeSupplies.size == 1) {
                                 deliverActiveSupply(chatId, targetThread, activeSupplies.first())
@@ -855,7 +857,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         val activeSupplies = supplyChecker.getActiveSupplies(failOnError = true)
 
         if (activeSupplies.isEmpty()) {
-            preferencesManager.resetSupplyNumbersIfAllDelivered(0)
             commandFailure("Нет активной поставки для передачи в доставку.", target, Notice.SUPPLY_NOT_FOUND)
             return
         }
@@ -877,21 +878,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         val result = delivery.sendToDeliveryWithDetails(activeSupply)
 
         if (result.success) {
-            val remainingActive = try {
-                supplyChecker.getActiveSupplies(failOnError = true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Не удалось обновить список поставок после передачи в доставку.", e)
-                null
-            }
-            remainingActive?.let { preferencesManager.resetSupplyNumbersIfAllDelivered(it.size) }
-            val resetMsg = if (remainingActive?.isEmpty() == true) {
-                "\n🎉 Все активные поставки отправлены — нумерация сброшена!"
-            } else {
-                ""
-            }
-            val message = "✅ Поставка №${supplyNum} (`$activeSupply`) успешно переведена в статус 'В доставке'!$resetMsg"
+            val message = "✅ Поставка №${supplyNum} (`$activeSupply`) успешно переведена в статус 'В доставке'!"
             reply(target, message)
             SystemJournal.publish(Notice.SUPPLY_DELIVERED)
         } else {
