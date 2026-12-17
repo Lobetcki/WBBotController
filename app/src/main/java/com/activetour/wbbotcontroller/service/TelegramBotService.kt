@@ -896,7 +896,8 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         chatId: String,
         text: String,
         overrideThreadId: Int? = null,
-        replyMarkup: ReplyKeyboard? = null
+        replyMarkup: ReplyKeyboard? = null,
+        markdown: Boolean = true
     ): Boolean {
         if (chatId.isBlank()) return false
         val botId = preferencesManager.getBotId()
@@ -911,8 +912,8 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             val message = SendMessage.builder()
                 .chatId(chatId)
                 .text(text)
-                .parseMode("Markdown")
                 .apply {
+                    if (markdown) parseMode("Markdown")
                     if (messageThreadId > 0) {
                         this.messageThreadId(messageThreadId) // <-- Устанавливаем ID подгруппы
                     }
@@ -1073,7 +1074,12 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             // 1. Добавляем грузоместа
             val addCargoResult = delivery.addCargoLocations(targetSupplyId, cargoCount)
             if (!addCargoResult.success) {
-                notifyFailure("Не удалось добавить грузоместа для поставки №$supplyNum ($targetSupplyId).", Notice.BOXES_NOT_ADDED)
+                incomplete = true
+                val message = SystemJournal.redact(addCargoResult.errorMessage.orEmpty().ifBlank {
+                    "Не удалось добавить грузоместа."
+                })
+                SystemJournal.publish(message, warning = true)
+                target?.let { sendMessage(it.chatId, "⚠️ $message", it.threadId, markdown = false) }
             }
 
             // 2. Получаем и отправляем QR-код самой поставки (на коробку/паллету) в формате PDF отдельным файлом

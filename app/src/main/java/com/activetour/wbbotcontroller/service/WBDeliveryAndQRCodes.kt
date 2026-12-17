@@ -229,17 +229,34 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     )
 
     private fun parseWbError(responseBody: String, responseCode: Int): String {
-        if (responseBody.isBlank()) return "HTTP ошибка ${responseCode}"
-        return try {
-            val json = JsonParser.parseString(responseBody).asJsonObject
-            when {
-                json.has("message") && !json.get("message").isJsonNull -> json.get("message").asString
-                json.has("errorText") && !json.get("errorText").isJsonNull -> json.get("errorText").asString
-                json.has("error") && !json.get("error").isJsonNull -> json.get("error").asString
-                else -> responseBody.take(200)
+        val body = responseBody.trim()
+        if (body.isNotEmpty()) {
+            val parsed = runCatching { JsonParser.parseString(body) }.getOrNull()
+            if (parsed?.isJsonObject == true) {
+                val json = parsed.asJsonObject
+                for (field in listOf("message", "errorText", "detail", "error", "title")) {
+                    val value = json.get(field)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    val message = value?.asString?.trim()
+                    if (!message.isNullOrEmpty()) return message
+                }
+            } else if (parsed == null && !body.startsWith("<") && !body.startsWith("{") && !body.startsWith("[")) {
+                return body.take(200)
+            } else if (parsed?.isJsonPrimitive == true && parsed.asJsonPrimitive.isString) {
+                val message = parsed.asString.trim()
+                if (message.isNotEmpty()) return message
             }
-        } catch (_: Exception) {
-            responseBody.take(200).ifBlank { "HTTP ошибка ${responseCode}" }
+        }
+
+        return when (responseCode) {
+            400, 422 -> "Wildberries отклонил данные. Проверьте параметры поставки."
+            401 -> "Проверьте токен Wildberries в настройках."
+            402 -> "Wildberries требует оплату. Проверьте уведомления в кабинете."
+            403 -> "Проверьте права токена Wildberries."
+            404 -> "Wildberries не нашёл поставку или запрошенные данные."
+            409 -> "Wildberries отклонил операцию. Проверьте статус поставки и число грузомест."
+            429 -> "Слишком много запросов. Повторите чуть позже."
+            in 500..599 -> "Wildberries временно недоступен. Повторите позже."
+            else -> "Не удалось выполнить операцию в Wildberries. Проверьте поставку и повторите."
         }
     }
 
@@ -397,7 +414,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         return@withContext try {
             val response = client.newCall(request).execute()
             val bodyString = response.body?.string().orEmpty()
-            if (response.isSuccessful || response.code == 200 || response.code == 204 || response.code == 409) {
+            if (response.isSuccessful) {
                 DeliveryResult(true, null)
             } else {
                 val err = parseWbError(bodyString, response.code)

@@ -82,9 +82,11 @@ object SystemJournal {
         save(PendingMessage(Log.INFO, "Журнал", redact(text), System.currentTimeMillis(), userVisible = true))
     }
 
-    fun publish(notice: UserJournalMessage) {
-        val priority = if (notice.warning) Log.WARN else Log.INFO
-        val message = PendingMessage(priority, "Журнал", notice.text, System.currentTimeMillis(), userVisible = true)
+    fun publish(notice: UserJournalMessage) = publish(notice.text, notice.warning)
+
+    internal fun publish(text: String, warning: Boolean) {
+        val priority = if (warning) Log.WARN else Log.INFO
+        val message = PendingMessage(priority, "Журнал", redact(text), System.currentTimeMillis(), userVisible = true)
         if (foregroundMessages?.trySend(message)?.isSuccess != true) save(message)
     }
 

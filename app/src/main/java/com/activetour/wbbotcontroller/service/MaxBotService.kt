@@ -387,8 +387,12 @@ class MaxBotService : Service() {
             val delivery = WBDeliveryAndQRCodes(applicationContext)
             val addCargoResult = delivery.addCargoLocations(activeSupply, cargoSpaces)
             if (!addCargoResult.success) {
-                Log.e(TAG, "Не удалось добавить грузоместа для поставки $activeSupply. Причина: ${addCargoResult.errorMessage.orEmpty()}")
-                notifyFailure("Не удалось добавить грузоместа.", Notice.BOXES_NOT_ADDED)
+                incomplete = true
+                val message = SystemJournal.redact(addCargoResult.errorMessage.orEmpty().ifBlank {
+                    "Не удалось добавить грузоместа."
+                })
+                SystemJournal.publish(message, warning = true)
+                sendMaxMessage(chatId, "⚠️ $message", threadId)
             }
 
             val qrResult = delivery.getQRCodesSuppliesWithDetails(activeSupply)
