@@ -24,9 +24,16 @@ internal class TelegramChatLookup(private val prefs: PreferencesManager, private
             prefs.saveTelegramBotName(token, telegramBotDisplayName(client.execute(GetMe())))
             for (chatId in chatIds) {
                 try {
-                    findChat(chatId, verifyMembership = false)
-                } catch (_: TelegramApiException) {
-                    // Keep the saved label when Telegram is unavailable.
+                    findChat(chatId, trackUnavailable = true)
+                } catch (e: TelegramApiException) {
+                    val reason = e.message.orEmpty()
+                    if (prefs.getBotToken() == token && chatId.startsWith("-") &&
+                        (reason.contains("chat not found", ignoreCase = true) ||
+                            reason.contains("bot was kicked", ignoreCase = true) ||
+                            reason.contains("bot is not a member", ignoreCase = true))
+                    ) {
+                        reportTelegramChatUnavailable(prefs, chatId)
+                    }
                 }
             }
         } catch (_: TelegramApiException) {
@@ -36,7 +43,7 @@ internal class TelegramChatLookup(private val prefs: PreferencesManager, private
 
     suspend fun verify(chatId: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            findChat(chatId, verifyMembership = true)
+            findChat(chatId, trackUnavailable = false)
         } catch (e: CancellationException) {
             throw e
         } catch (_: TelegramApiException) {
@@ -44,17 +51,25 @@ internal class TelegramChatLookup(private val prefs: PreferencesManager, private
         }
     }
 
-    private fun findChat(chatId: String, verifyMembership: Boolean): Boolean {
+    private fun findChat(chatId: String, trackUnavailable: Boolean): Boolean {
         if (prefs.getBotToken() != token || prefs.isTelegramChatBlocked(chatId)) return false
         val chat = client.execute(GetChat.builder().chatId(chatId).build())
         if (chat.type !in setOf("group", "supergroup", "private")) return false
-        if (verifyMembership && chat.type != "private") {
+        if (chat.type != "private") {
             val botId = token.substringBefore(':').toLongOrNull() ?: return false
             val member = client.execute(GetChatMember.builder().chatId(chatId).userId(botId).build())
+            if (member.status in setOf("left", "kicked")) {
+                if (trackUnavailable && prefs.getBotToken() == token) {
+                    reportTelegramChatUnavailable(prefs, chatId, chat.title)
+                }
+                return false
+            }
             if (member.status !in setOf("member", "administrator", "creator")) return false
         }
         val name = chat.title ?: listOfNotNull(chat.firstName, chat.lastName)
             .joinToString(" ").ifBlank { chat.userName.orEmpty() }
+        if (prefs.getBotToken() != token) return false
+        prefs.markTelegramChatAvailable(chatId)
         prefs.rememberTelegramChat(token, chatId, name, chat.isForum == true)
         return prefs.getBotToken() == token && !prefs.isTelegramChatBlocked(chatId)
     }

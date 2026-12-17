@@ -416,6 +416,20 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         }
     }
 
+    private fun enqueueTelegramBinding(request: PreferencesManager.ChatBindingRequest) {
+        if (!preferencesManager.requestChatBinding(false, request)) return
+        Log.i(TAG, "Запрос привязки Telegram. Чат ${request.chatId}, тема ${request.topic}.")
+        SystemJournal.publish(Notice.TELEGRAM_BINDING_REQUEST)
+        val name = request.title?.takeIf { it.isNotBlank() } ?: "Чат ${request.chatId}"
+        val topic = if (request.topic > 0) ", тема ${request.topic}" else ""
+        val content = if (request.supplyOnly) "стикеры, QR-коды и листы подбора"
+            else "заказы и документы поставок"
+        showAndroidNotification(
+            "Запрос доступа Telegram",
+            "$name$topic хочет получать $content. Нажмите, чтобы ответить."
+        )
+    }
+
     /**
      * Обработка входящих сообщений и кнопок от Telegram
      */
@@ -425,7 +439,9 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             val chat = membership.chat
             val chatId = chat.id.toString()
             when (membership.newChatMember.status) {
-                "left", "kicked" -> preferencesManager.forgetTelegramChat(chatId)
+                "left", "kicked" -> if (chat.type in setOf("group", "supergroup", "private")) {
+                    reportTelegramChatUnavailable(preferencesManager, chatId, chat.title ?: chat.firstName)
+                }
                 "member", "administrator", "creator" -> {
                     if (!preferencesManager.isTelegramChatBlocked(chatId) &&
                         chat.type in setOf("group", "supergroup", "private")
@@ -433,6 +449,10 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         preferencesManager.rememberTelegramChat(
                             activeTelegramToken, chatId, chat.title ?: chat.firstName, chat.isForum == true
                         )
+                        if (membership.oldChatMember.status in setOf("left", "kicked")) {
+                            preferencesManager.markTelegramChatAvailable(chatId)
+                            preferencesManager.showTelegramChatInDirectory(chatId)
+                        }
                     }
                 }
             }
@@ -577,6 +597,16 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                 val startRequest = text.equals("СТАРТ", ignoreCase = true) ||
                     text.equals("СТАРТ ЗАКАЗЫ", ignoreCase = true) || text.equals("/start", ignoreCase = true)
                 if (startRequest || supplyRequest) {
+                    preferencesManager.markTelegramChatAvailable(chatId)
+                    if (startRequest) {
+                        preferencesManager.showTelegramChatInDirectory(chatId)
+                        if (preferencesManager.isOrderTopic(false, chatId, target.threadId) &&
+                            preferencesManager.hasSupplyChat(false, chatId)
+                        ) {
+                            reply(target, "Чат уже подключён. ${getString(R.string.chat_menu_hint)}")
+                            return
+                        }
+                    }
                     if (supplyRequest && !preferencesManager.hasOrderChat(false, chatId) &&
                         !preferencesManager.hasSupplyChat(false, chatId)
                     ) {
@@ -589,22 +619,11 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         chatTitle,
                         update.message.from?.id?.toString()
                     )
-                    if (preferencesManager.requestChatBinding(false, request)) {
-                        Log.i(TAG, "Запрос привязки Telegram. Чат $chatId, тема ${target.threadId}.")
-                        SystemJournal.publish(Notice.TELEGRAM_BINDING_REQUEST)
-                        val content = if (supplyRequest) "стикеры, QR-коды и листы подбора"
-                            else "заказы и документы поставок"
-                        val topic = if (target.threadId > 0) ", тема ${target.threadId}" else ""
-                        showAndroidNotification(
-                            "Запрос доступа Telegram",
-                            "${chatTitle.ifBlank { "Чат $chatId" }}$topic хочет получать $content. Нажмите, чтобы ответить."
-                        )
-                    }
+                    enqueueTelegramBinding(request)
                     if (preferencesManager.isTelegramChatBlocked(chatId)) return
                     reply(
                         target,
-                        "Заявка отправлена. После подтверждения владельцем меню станет доступно.\n\n" +
-                            getString(R.string.chat_menu_hint)
+                        "Заявка отправлена. Следует подтвердить её в приложении на мобильном устройстве."
                     )
                     return
                 }

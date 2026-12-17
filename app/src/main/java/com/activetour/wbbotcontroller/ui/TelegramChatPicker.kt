@@ -11,6 +11,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.activetour.wbbotcontroller.service.TelegramChatNotices
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,15 +33,21 @@ internal fun TelegramChatPicker(
     token: String,
     candidates: List<String>,
     blocked: List<String>,
+    unavailable: List<String>,
     onClose: () -> Unit
 ) {
     var selected by remember(token) { mutableStateOf(emptySet<String>()) }
     var enteredId by remember(token) { mutableStateOf("") }
     var busy by remember(token) { mutableStateOf(false) }
     var result by remember(token) { mutableStateOf("") }
+    var chatToBlock by remember(token) { mutableStateOf<String?>(null) }
     var chatToRemove by remember(token) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val lookup = remember(prefs, token) { TelegramChatLookup(prefs, token) }
+
+    LaunchedEffect(lookup) {
+        lookup.refreshIdentityAndTitles(prefs.getKnownTelegramChatIds())
+    }
 
     fun addChats(chatIds: Collection<String>) {
         busy = true
@@ -54,6 +62,7 @@ internal fun TelegramChatPicker(
                     ) {
                         prefs.getChatBindingRequests(false).filter { it.chatId == id }
                             .forEach { prefs.dismissChatBindingRequest(false, it) }
+                        TelegramChatNotices.send(prefs, id, setOf(0), "Чат подключён. Чтобы открыть меню бота, напишите МЕНЮ.")
                         added++
                     }
                 }
@@ -66,6 +75,9 @@ internal fun TelegramChatPicker(
         }
     }
 
+    chatToBlock?.let { id ->
+        TelegramBlockChatDialog(prefs, id, onClose = { chatToBlock = null })
+    }
     val removingId = chatToRemove
     if (removingId != null) {
         AlertDialog(
@@ -80,7 +92,11 @@ internal fun TelegramChatPicker(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    val topics = prefs.getTelegramChatNoticeTopics(removingId)
                     prefs.hideTelegramChatFromDirectory(removingId)
+                    prefs.getChatBindingRequests(false).filter { it.chatId == removingId }
+                        .forEach { prefs.dismissChatBindingRequest(false, it) }
+                    TelegramChatNotices.send(prefs, removingId, topics, "Чат удалён из списка в приложении.")
                     selected = selected - removingId
                     chatToRemove = null
                 }) { Text("Удалить") }
@@ -105,6 +121,7 @@ internal fun TelegramChatPicker(
                     "Здесь показаны чаты, которые видел бот. " +
                         "При добавлении заказы и документы будут отправляться в основной чат. Темы можно выбрать после добавления."
                 )
+                PendingTelegramRequestsButton(prefs)
                 if (candidates.isEmpty()) Text("Добавьте бота в группу или найдите чат по ID.")
                 for (id in candidates) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,6 +135,9 @@ internal fun TelegramChatPicker(
                         TextButton(enabled = !busy, onClick = { chatToRemove = id }) {
                             Text("Удалить")
                         }
+                    }
+                    TextButton(enabled = !busy, onClick = { chatToBlock = id }) {
+                        Text("Заблокировать")
                     }
                 }
                 OutlinedTextField(
@@ -150,13 +170,12 @@ internal fun TelegramChatPicker(
                         }
                     }
                 }) { Text("Найти чат") }
-                if (blocked.isNotEmpty()) Text("Заблокированные чаты")
-                for (id in blocked) {
-                    Text("${prefs.getChatTitle(false, id) ?: "Чат"} · $id")
-                    TextButton(enabled = !busy, onClick = { prefs.unblockTelegramChat(id) }) {
-                        Text("Разблокировать")
-                    }
+                if (unavailable.isNotEmpty()) {
+                    Text("Недоступные чаты")
+                    Text("Чтобы восстановить доступ, снова добавьте бота в группу.")
+                    for (id in unavailable) Text("${prefs.getChatTitle(false, id) ?: "Чат"} · $id")
                 }
+                BlockedTelegramChats(prefs, blocked, enabled = !busy)
                 if (busy) Text("Проверяем доступ бота…")
                 if (result.isNotBlank()) Text(result)
                 TextButton(enabled = !busy && candidates.isNotEmpty(), onClick = { addChats(candidates) }) {

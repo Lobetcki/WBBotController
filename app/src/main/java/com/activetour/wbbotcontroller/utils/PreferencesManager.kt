@@ -328,7 +328,9 @@ class PreferencesManager(context: Context) {
         val supplyOnly: Boolean,
         val supportsTopics: Boolean,
         val title: String?,
-        val sender: String?
+        val sender: String?,
+        val receivedAt: Long = 0L,
+        val fromMembership: Boolean = false
     )
 
     /** Возвращает префикс ключей заявок для выбранного мессенджера. */
@@ -342,8 +344,23 @@ class PreferencesManager(context: Context) {
     fun requestChatBinding(isMax: Boolean, request: ChatBindingRequest): Boolean {
         if (!isMax && isTelegramChatBlocked(request.chatId)) return false
         val key = requestKey(isMax, request)
-        if (prefs.contains(key)) return false
-        prefs.edit().putString(key, com.google.gson.Gson().toJson(request)).apply()
+        val gson = com.google.gson.Gson()
+        val pending = getChatBindingRequests(isMax)
+        if (request.fromMembership && pending.any { it.chatId == request.chatId && !it.supplyOnly }) return false
+        val provisional = if (!isMax && !request.supplyOnly && !request.fromMembership) {
+            pending.firstOrNull { it.chatId == request.chatId && it.fromMembership }
+        } else null
+        val provisionalKey = provisional?.let { requestKey(isMax, it) }
+        if (prefs.contains(key) && key != provisionalKey) return false
+        val receivedAt = provisional?.receivedAt ?: maxOf(
+            System.currentTimeMillis(), (pending.maxOfOrNull { it.receivedAt } ?: 0L) + 1
+        )
+        val editor = prefs.edit()
+        if (provisionalKey != null && provisionalKey != key) {
+            editor.remove(provisionalKey).remove("deferred_$provisionalKey")
+        }
+        editor.putString(key, gson.toJson(request.copy(receivedAt = receivedAt))).apply()
+        if (key == provisionalKey) return false
         return true
     }
 
@@ -355,7 +372,7 @@ class PreferencesManager(context: Context) {
             key.startsWith(requestPrefix(isMax)) && (includeDeferred || entries["deferred_$key"] != true)
         }.values.mapNotNull { value ->
             (value as? String)?.let { gson.fromJson(it, ChatBindingRequest::class.java) }
-        }.sortedWith(compareBy({ it.chatId }, { it.topic }, { it.supplyOnly }))
+        }.sortedWith(compareBy({ it.receivedAt }, { it.chatId }, { it.topic }, { it.supplyOnly }))
     }
 
     /** Откладывает заявку Telegram, сохраняя её в списке ожидающих. */
@@ -413,11 +430,46 @@ class PreferencesManager(context: Context) {
     fun getKnownTelegramChatIds(): Set<String> {
         val prefix = telegramDirectoryPrefix()
         val hidden = prefs.getStringSet(hiddenTelegramChatsKey(), emptySet()).orEmpty()
-        return prefs.all.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet() - hidden
+        return prefs.all.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet() - hidden - getUnavailableTelegramChatIds()
     }
 
     /** Формирует ключ скрытых чатов для текущего бота Telegram. */
     private fun hiddenTelegramChatsKey() = "telegram_hidden_chats_${getBotId()}"
+
+    /** Хранит недоступные чаты отдельно от доступных для подключения. */
+    private fun unavailableTelegramChatsKey() = "telegram_unavailable_chats_${getBotId()}"
+
+    fun getUnavailableTelegramChatIds(): Set<String> =
+        prefs.getStringSet(unavailableTelegramChatsKey(), emptySet()).orEmpty().toSet()
+
+    /** Убирает рассылки и заявки, когда Telegram подтверждает потерю доступа. */
+    fun markTelegramChatUnavailable(chatId: String, title: String?): Boolean {
+        val unavailable = getUnavailableTelegramChatIds()
+        if (chatId in unavailable) return false
+        val editor = prefs.edit().putStringSet(unavailableTelegramChatsKey(), unavailable + chatId)
+        if (!title.isNullOrBlank()) editor.putString("chat_title_false_$chatId", title)
+        editor.apply()
+        forgetTelegramChat(chatId)
+        return true
+    }
+
+    /** Убирает отметку о недоступности после подтверждения доступа. */
+    fun markTelegramChatAvailable(chatId: String) {
+        val unavailable = getUnavailableTelegramChatIds()
+        if (chatId in unavailable) {
+            prefs.edit().putStringSet(unavailableTelegramChatsKey(), unavailable - chatId).apply()
+        }
+    }
+
+    /** Возвращает темы, в которых ожидают решение или получают рассылку. */
+    fun getTelegramChatNoticeTopics(chatId: String): Set<Int> = buildSet {
+        if (hasOrderChat(false, chatId)) add(getOrdersThreadId(chatId))
+        if (hasSupplyChat(false, chatId)) add(getSupplyThreadId(chatId))
+        getPausedChatRoles(false, false)[chatId]?.let { add(it) }
+        getPausedChatRoles(false, true)[chatId]?.let { add(it) }
+        getChatBindingRequests(false).filter { it.chatId == chatId }.forEach { add(it.topic) }
+        if (isEmpty()) add(0)
+    }
 
     /** Скрывает чат из списка доступных для добавления. */
     fun hideTelegramChatFromDirectory(chatId: String) {

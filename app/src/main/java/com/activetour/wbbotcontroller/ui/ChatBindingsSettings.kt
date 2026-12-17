@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.activetour.wbbotcontroller.service.TelegramChatLookup
+import com.activetour.wbbotcontroller.service.TelegramChatNotices
 import com.activetour.wbbotcontroller.utils.PreferencesManager
 import com.activetour.wbbotcontroller.utils.SystemJournal
 import com.activetour.wbbotcontroller.utils.UserJournalMessage
@@ -38,10 +39,12 @@ private data class ChatBinding(
 @Composable
 internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
     var bindings by remember { mutableStateOf(emptyList<ChatBinding>()) }
+    var chatToBlock by remember { mutableStateOf<String?>(null) }
     var chatToRemove by remember { mutableStateOf<String?>(null) }
     var requests by remember { mutableStateOf(emptyList<PreferencesManager.ChatBindingRequest>()) }
     var token by remember { mutableStateOf("") }
     var candidates by remember { mutableStateOf(emptyList<String>()) }
+    var unavailable by remember { mutableStateOf(emptyList<String>()) }
     var blocked by remember { mutableStateOf(emptyList<String>()) }
     var showPicker by remember { mutableStateOf(false) }
 
@@ -51,6 +54,7 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
             else {
                 token = prefs.getBotToken()
                 blocked = prefs.getBlockedTelegramChatIds().sorted()
+                unavailable = prefs.getUnavailableTelegramChatIds().sorted()
                 candidates = (prefs.getKnownTelegramChatIds() - prefs.getOrdersChatIds() -
                     prefs.getSupplyChatIds() - prefs.getPausedChatRoles(false, false).keys -
                     prefs.getPausedChatRoles(false, true).keys - blocked.toSet()).sorted()
@@ -72,7 +76,10 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
 
     LaunchedEffect(prefs, isMax, token) {
         if (!isMax && token.isNotBlank()) {
-            TelegramChatLookup(prefs, token).refreshIdentityAndTitles(prefs.getOrdersChatIds() + prefs.getSupplyChatIds())
+            TelegramChatLookup(prefs, token).refreshIdentityAndTitles(
+                prefs.getOrdersChatIds() + prefs.getSupplyChatIds() +
+                    prefs.getPausedChatRoles(false, false).keys + prefs.getPausedChatRoles(false, true).keys
+            )
         }
     }
 
@@ -135,24 +142,43 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
                             if (binding.supplyTopic != null) Text("Поставки → основной чат")
                         }
                         if (binding.ordersTopic != null) {
-                            TextButton(onClick = { prefs.removeChatRole(isMax, chatId, supply = false) }) {
+                            TextButton(onClick = {
+                                val topic = binding.ordersTopic
+                                prefs.removeChatRole(isMax, chatId, supply = false)
+                                if (!isMax) TelegramChatNotices.send(prefs, chatId, setOf(topic), "Рассылка заказов отключена.")
+                            }) {
                                 Text("Отключить рассылку заказов")
                             }
                         } else {
-                            TextButton(onClick = { prefs.enableChatRole(isMax, chatId, supply = false) }) {
+                            TextButton(onClick = {
+                                val topic = prefs.getPausedChatRoles(isMax, false)[chatId] ?: 0
+                                prefs.enableChatRole(isMax, chatId, supply = false)
+                                if (!isMax) TelegramChatNotices.send(prefs, chatId, setOf(topic), "Рассылка заказов включена.")
+                            }) {
                                 Text("Включить рассылку заказов")
                             }
                         }
                         if (binding.supplyTopic != null) {
-                            TextButton(onClick = { prefs.removeChatRole(isMax, chatId, supply = true) }) {
+                            TextButton(onClick = {
+                                val topic = binding.supplyTopic
+                                prefs.removeChatRole(isMax, chatId, supply = true)
+                                if (!isMax) TelegramChatNotices.send(prefs, chatId, setOf(topic), "Рассылка документов поставок отключена.")
+                            }) {
                                 Text("Отключить рассылку поставок")
                             }
                         } else {
-                            TextButton(onClick = { prefs.enableChatRole(isMax, chatId, supply = true) }) {
+                            TextButton(onClick = {
+                                val topic = prefs.getPausedChatRoles(isMax, true)[chatId] ?: 0
+                                prefs.enableChatRole(isMax, chatId, supply = true)
+                                if (!isMax) TelegramChatNotices.send(prefs, chatId, setOf(topic), "Рассылка документов поставок включена.")
+                            }) {
                                 Text("Включить рассылку поставок")
                             }
                         }
                         TextButton(onClick = { chatToRemove = chatId }) { Text("Удалить чат") }
+                        if (!isMax) {
+                            TextButton(onClick = { chatToBlock = chatId }) { Text("Заблокировать") }
+                        }
                     }
                 }
             }
@@ -161,11 +187,16 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
             TextButton(enabled = token.isNotBlank(), onClick = { showPicker = true }) {
                 Text("Добавить чаты Telegram")
             }
+            BlockedTelegramChats(prefs, blocked)
         }
     }
 
     if (showPicker && !isMax && token.isNotBlank()) {
-        TelegramChatPicker(prefs, token, candidates, blocked, onClose = { showPicker = false })
+        TelegramChatPicker(prefs, token, candidates, blocked, unavailable, onClose = { showPicker = false })
+    }
+
+    chatToBlock?.let { chatId ->
+        TelegramBlockChatDialog(prefs, chatId, onClose = { chatToBlock = null })
     }
 
     chatToRemove?.let { chatId ->
@@ -178,7 +209,16 @@ internal fun ChatBindingsSettings(prefs: PreferencesManager, isMax: Boolean) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (isMax) prefs.removeMaxChat(chatId) else prefs.removeChatId(chatId)
+                    if (isMax) {
+                        prefs.removeMaxChat(chatId)
+                    } else {
+                        val topics = prefs.getTelegramChatNoticeTopics(chatId)
+                        prefs.removeChatId(chatId)
+                        prefs.hideTelegramChatFromDirectory(chatId)
+                        prefs.getChatBindingRequests(false).filter { it.chatId == chatId }
+                            .forEach { prefs.dismissChatBindingRequest(false, it) }
+                        TelegramChatNotices.send(prefs, chatId, topics, "Чат отключён. Заказы и документы больше не будут приходить.")
+                    }
                     chatToRemove = null
                 }) { Text("Удалить") }
             },
