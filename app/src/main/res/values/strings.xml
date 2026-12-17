@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">WBBotController</string>
+    <string name="app_name">FBS Помощник</string>
     <string name="chat_menu_hint">Если кнопки «Меню» нет, напишите МЕНЮ в нужном чате или теме.</string>
     <string name="app_version_label">Версия %1$s</string>
     <string name="app_updated_chat_message">Приложение, обслуживающее бота, обновлено до версии %1$s.</string>

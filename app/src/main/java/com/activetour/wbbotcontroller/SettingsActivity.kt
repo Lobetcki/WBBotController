@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import com.activetour.wbbotcontroller.ui.theme.WBBotControllerTheme
 
 class SettingsActivity : ComponentActivity() {
@@ -67,7 +68,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("⚙️ Настройки WBBotController") },
+                title = { Text("⚙️ Настройки ${stringResource(R.string.app_name)}") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")

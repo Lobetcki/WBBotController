@@ -337,7 +337,7 @@ fun BotControlScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "WB Bot Controller",
+            text = stringResource(R.string.app_name),
             style = MaterialTheme.typography.headlineLarge,
             modifier = Modifier.padding(bottom = 8.dp)
         )
