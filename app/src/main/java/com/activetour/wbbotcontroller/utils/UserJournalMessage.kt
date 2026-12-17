@@ -4,7 +4,6 @@ package com.activetour.wbbotcontroller.utils
 enum class UserJournalMessage(val text: String, val warning: Boolean = false) {
     BOT_STARTED("Бот запущен."),
     BOT_STOPPED("Бот остановлен."),
-    APP_UPDATED("Приложение бота обновлено."),
     SUPPLY_NUMBERING_RESET("Нумерация поставок сброшена. Следующая поставка получит №1."),
     TELEGRAM_TOKEN_CHANGED("Токен Telegram изменён. Включите бота заново."),
     TELEGRAM_TOKEN_MISSING("Укажите токен Telegram в настройках.", warning = true),

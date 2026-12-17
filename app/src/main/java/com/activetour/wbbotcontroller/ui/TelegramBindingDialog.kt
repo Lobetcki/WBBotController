@@ -4,11 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
@@ -62,15 +60,15 @@ internal fun TelegramBindingDialog(lifecycle: Lifecycle) {
 
     if (!resumed || requests.isEmpty()) return
     var blocking by remember { mutableStateOf<PreferencesManager.ChatBindingRequest?>(null) }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp.dp / 4).coerceAtLeast(190.dp)
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
     ) {
         Surface(shape = MaterialTheme.shapes.large) {
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight)
-                    .verticalScroll(rememberScrollState()).padding(12.dp)
+                modifier = Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp)
             ) {
                 Text("Запросы Telegram", style = MaterialTheme.typography.titleMedium)
                 requests.forEachIndexed { index, pending ->

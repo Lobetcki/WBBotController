@@ -160,7 +160,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                             packageInfo.versionName.orEmpty()
                         )
                         Log.i(TAG, message)
-                        SystemJournal.publish(Notice.APP_UPDATED)
+                        SystemJournal.publish(message, warning = false)
                         sendBotStatusToBoundChats(message)
                         preferencesManager.markAppUpdateAnnounced(packageInfo.lastUpdateTime)
                     } else {
