@@ -62,8 +62,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     private lateinit var botApplication: TelegramBotsLongPollingApplication
     private lateinit var preferencesManager: PreferencesManager
 
-    // ID последнего обработанного заказа (чтобы не дублировать)
-    private var lastCheckedOrderId = 0L
+    private val orderCheckMutex = kotlinx.coroutines.sync.Mutex()
 
     private val pendingSupplies = java.util.concurrent.ConcurrentHashMap<ReplyTarget, String>()
 
@@ -261,130 +260,157 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
     private suspend fun checkAndNotifyAboutOrders(target: ReplyTarget? = null, fromApp: Boolean = false) {
         if (target != null && !preferencesManager.isOrderTopic(false, target.chatId, target.threadId)) return
-        Log.d(TAG, "========== checkAndNotifyAboutOrders: НАЧАЛО ==========")
-
+        if (!orderCheckMutex.tryLock()) return
         try {
-
-//            target?.let { reply(it, "🔍 Проверяю заказы Wildberries…") }
-            val orderChecker = WbOrderChecker(applicationContext)
-            val newOrders = orderChecker.getNewOrders()
-
-            if (newOrders.isEmpty()) {
+            val orders = WbOrderChecker(applicationContext).getNewOrders().distinctBy { it.id }
+            if (orders.isEmpty()) {
                 if (target != null) reply(target, "Новых заказов нет.")
-                else if (fromApp) Log.i(TAG, "Новых заказов нет.")
                 if (target != null || fromApp) SystemJournal.publish(Notice.NO_ORDERS)
-                Log.d(TAG, "checkAndNotifyAboutOrders: новых заказов нет")
                 return
             }
-
-            val actualNewOrders = newOrders.filter { it.id > lastCheckedOrderId }
-            if (actualNewOrders.isEmpty()) {
-                if (target != null) reply(target, "Новых заказов нет.")
-                else if (fromApp) Log.i(TAG, "Новых заказов нет.")
-                if (target != null || fromApp) SystemJournal.publish(Notice.NO_ORDERS)
-                Log.d(TAG, "checkAndNotifyAboutOrders: новых заказов после фильтрации нет")
-                return
-            }
-
-            // Формируем сообщение о новых заказах
-            val ordersMessage = buildString {
-                actualNewOrders.forEach { order ->
-                    appendLine()
-                    appendLine("• *${order.article}*")
-                    appendLine("  Номер: `${order.id}`")
-                    appendLine("  Дата: ${order.createdAt?.replace("T", " ")?.replace("Z", "")}")
-                }
-            }
-
-            if (processSupplyAndAddOrders(actualNewOrders, ordersMessage, target)) {
-                lastCheckedOrderId = maxOf(lastCheckedOrderId, actualNewOrders.maxOf { it.id })
-                if (fromApp) Log.i(TAG, "Проверка завершена. Добавлено заказов в поставку: ${actualNewOrders.size}.")
-            }
-
-            Log.d(TAG, "Проверка новых заказов завершена. Найдено: ${actualNewOrders.size}.")
-
+            val added = assignOrdersToSupplies(orders, target)
+            if (fromApp && added > 0) Log.i(TAG, "Проверка завершена. Добавлено заказов в поставки: $added.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "❌ checkAndNotifyAboutOrders: ОШИБКА!", e)
+            Log.e(TAG, "Ошибка проверки заказов Wildberries", e)
             commandFailure("Не удалось проверить заказы Wildberries.", target, Notice.ORDER_CHECK_FAILED)
+        } finally {
+            orderCheckMutex.unlock()
         }
-
-        Log.d(TAG, "========== checkAndNotifyAboutOrders: КОНЕЦ ==========")
     }
 
-    /**
-     * Автоматическое создание поставки и добавление заказов
-     */
-    private suspend fun processSupplyAndAddOrders(orders: List<WBOrder>, ordersMessage: String, target: ReplyTarget?): Boolean {
-        if (orders.isEmpty()) return true
+    private data class SupplyTraits(
+        val warehouseId: Long,
+        val cargoType: Int,
+        val crossBorderType: Int,
+        val isB2b: Boolean
+    )
 
-        val orderIds = orders.map { it.id }
-        Log.d(TAG, "processSupplyAndAddOrders: orderIds = $orderIds")
+    private fun WBOrder.supplyTraits(): SupplyTraits? {
+        return SupplyTraits(warehouseId ?: return null, cargoType ?: return null,
+            crossBorderType ?: return null, options?.isB2B ?: return null)
+    }
 
-        try {
-            val supplyChecker = WbSupplyChecker(applicationContext)
-            var supplyId = supplyChecker.getLastActiveSupply(failOnError = target != null)
+    private suspend fun assignOrdersToSupplies(orders: List<WBOrder>, target: ReplyTarget?): Int {
+        val groups = orders.groupBy { it.supplyTraits() }
+        groups[null]?.let {
+            reportUnassignedOrders(it, "Wildberries не указал склад или признаки заказа.", target)
+        }
+        if (groups.keys.none { it != null }) return 0
 
-            var countOrders = orderIds.size
-            var supplyType = ""
-            var success = false
-            var supplyNotFound = supplyId == null
-
-            if (supplyNotFound) {
-                supplyType = "НОВУЮ (созданную мной)"
-                val supplyName = "Поставка от ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))}"
-                supplyId = supplyChecker.createSupply(supplyName)
-
-                if (supplyId == null) {
-                    commandFailure("Не удалось создать поставку в Wildberries.", target, Notice.SUPPLY_CREATE_FAILED)
-                    return false
+        val checker = WbSupplyChecker(applicationContext)
+        val delivery = WBDeliveryAndQRCodes(applicationContext)
+        val supplies = checker.getActiveSupplyRecords(failOnError = true)
+            .sortedByDescending { it.createdAt }
+        val supplyOrders = supplies.associate { it.id to delivery.getOrderIdsList(it.id) }
+        val sampleIds = supplyOrders.values.mapNotNull { it?.firstOrNull() }.toSet()
+        val knownOrders = mutableMapOf<Long, WBOrder>()
+        if (sampleIds.isNotEmpty()) {
+            val now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)
+            val earliest = now.minusMonths(3).toEpochSecond()
+            var end = now.toEpochSecond()
+            repeat(4) {
+                val missingIds = sampleIds - knownOrders.keys
+                if (missingIds.isNotEmpty() && end >= earliest) {
+                    val start = maxOf(earliest, end - 29L * 24 * 60 * 60)
+                    delivery.getOrdersDetailsBySupply(missingIds.toList(), start, end)
+                        .orEmpty().associateByTo(knownOrders) { it.id }
+                    end = start - 1
                 }
             }
+        }
 
-            if (!supplyNotFound) {
-                countOrders = countOrders + supplyChecker.getCountOrdersInSupply(supplyId!!)
+        val usedSupplies = mutableSetOf<String>()
+        val broadcast = ChatBroadcast(preferencesManager)
+        var added = 0
+        var allNotificationsSent = true
+        for ((traits, group) in groups) {
+            if (traits == null) continue
+            val candidates = supplies.filter { it.id !in usedSupplies }
+            val matching = candidates.firstOrNull { supply ->
+                val sampleId = supplyOrders[supply.id]?.firstOrNull()
+                sampleId?.let(knownOrders::get)?.supplyTraits() == traits
             }
-            success = supplyChecker.addOrdersToSupply(supplyId!!, orderIds)
+            val empty = candidates.firstOrNull { supplyOrders[it.id]?.isEmpty() == true }
+            val selected = matching ?: empty
+            if (selected == null && candidates.any {
+                    val existing = supplyOrders[it.id]
+                    existing == null || (existing.isNotEmpty() &&
+                        knownOrders[existing.first()]?.supplyTraits() == null)
+                }
+            ) {
+                reportUnassignedOrders(group, "Не удалось проверить совместимость открытых поставок со складом ${traits.warehouseId}.", target)
+                continue
+            }
 
-            if (success) {
+            val supplyId = selected?.id ?: checker.createSupply(
+                "Поставка от ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))} · склад ${traits.warehouseId}"
+            )
+            if (supplyId == null) {
+                reportUnassignedOrders(group, "Wildberries не создал поставку для склада ${traits.warehouseId}.", target)
+                continue
+            }
+
+            usedSupplies.add(supplyId)
+            val chunks = group.chunked(100)
+            val assigned = mutableListOf<WBOrder>()
+            for ((index, batch) in chunks.withIndex()) {
+                if (!checker.addOrdersToSupply(supplyId, batch.map { it.id })) {
+                    reportUnassignedOrders(chunks.drop(index).flatten(), "Не удалось подтвердить добавление в поставку $supplyId.", target)
+                    break
+                }
+                assigned += batch
+            }
+            if (assigned.isEmpty()) continue
+
+            var supplyNotificationsSent = true
+            for (ordersInMessage in assigned.chunked(20)) {
                 val message = buildString {
                     val supplyNumber = preferencesManager.getSupplyNumber(supplyId)
-                    appendLine("В $supplyType поставку №$supplyNumber: $supplyId добавлены заказы:")
-                    appendLine(ordersMessage)
-                    appendLine("В поставке заказов: $countOrders")
-                }
-                // ✅ Отправляем в тему Заказов
-                val telegramSent = sendOrdersMessageToAllChats(message)
-                val broadcast = ChatBroadcast(preferencesManager)
-                val maxSent = broadcast.sendMaxOrders(message)
-                SystemJournal.publish(Notice.ORDERS_ADDED)
-                SystemJournal.publish(when {
-                    broadcast.telegramOrders.isEmpty() && broadcast.maxOrders.isEmpty() -> Notice.ORDER_CHAT_MISSING
-                    telegramSent && maxSent -> Notice.ORDERS_SENT
-                    else -> Notice.ORDERS_NOT_SENT
-                })
-                if (target != null) {
-                    if (!telegramSent || !maxSent) {
-                        reply(target, "⚠️ Заказы добавлены в поставку, но рассылка дошла не до всех чатов. Подробности в журнале приложения.")
-                    } else if (target.chatId !in preferencesManager.getOrdersChatIds() ||
-                        target.threadId != preferencesManager.getOrdersThreadId(target.chatId)
-                    ) {
-                        reply(target, "✅ Проверка завершена. Добавлено заказов в поставку: ${orderIds.size}.")
+                    val label = if (selected == null) "В НОВУЮ (созданную мной) поставку" else "В поставку"
+                    appendLine("$label №$supplyNumber: $supplyId добавлены заказы:")
+                    for (order in ordersInMessage) {
+                        appendLine()
+                        appendLine("• *${order.article}*")
+                        appendLine("  Номер: `${order.id}`")
+                        appendLine("  Дата: ${order.createdAt?.replace("T", " ")?.replace("Z", "")}")
                     }
+                    appendLine("В поставке заказов: ${supplyOrders[supplyId].orEmpty().size + assigned.size}")
                 }
-                return true
-            } else {
-                commandFailure("Ошибка при добавлении заказов в поставку", target, Notice.ADD_ORDERS_FAILED)
+                val telegramSent = sendOrdersMessageToAllChats(message)
+                val maxSent = broadcast.sendMaxOrders(message)
+                supplyNotificationsSent = supplyNotificationsSent && telegramSent && maxSent
             }
-
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "❌ processSupplyAndAddOrders: ОШИБКА!", e)
-            commandFailure("Ошибка при обработке поставки", target, Notice.SUPPLY_FAILED)
+            allNotificationsSent = allNotificationsSent && supplyNotificationsSent
+            added += assigned.size
+            SystemJournal.publish(Notice.ORDERS_ADDED)
+            SystemJournal.publish(when {
+                broadcast.telegramOrders.isEmpty() && broadcast.maxOrders.isEmpty() -> Notice.ORDER_CHAT_MISSING
+                supplyNotificationsSent -> Notice.ORDERS_SENT
+                else -> Notice.ORDERS_NOT_SENT
+            })
         }
-        return false
+
+        if (target != null && added > 0) {
+            if (!allNotificationsSent) {
+                reply(target, "⚠️ Заказы добавлены, но рассылка дошла не до всех чатов. Подробности в журнале приложения.")
+            } else if (target.chatId !in preferencesManager.getOrdersChatIds() ||
+                target.threadId != preferencesManager.getOrdersThreadId(target.chatId)
+            ) {
+                reply(target, "✅ Проверка завершена. Добавлено заказов в поставки: $added.")
+            }
+        }
+        return added
+    }
+
+    private fun reportUnassignedOrders(orders: List<WBOrder>, reason: String, target: ReplyTarget?) {
+        for (batch in orders.chunked(100)) {
+            val ids = batch.joinToString { it.id.toString() }
+            val message = "Заказы $ids остались без подтверждённой поставки. $reason"
+            SystemJournal.publish(message, warning = true)
+            if (target != null) reply(target, "⚠️ $message")
+        }
     }
 
     /**

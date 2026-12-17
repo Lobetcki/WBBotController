@@ -107,7 +107,12 @@ class WbSupplyChecker(private val context: Context) {
         return@withContext lastActiveId
     }
 
-    suspend fun getActiveSupplies(failOnError: Boolean = false): List<String> = withContext(Dispatchers.IO) {
+    internal data class ActiveSupply(val id: String, val createdAt: java.time.Instant?)
+
+    suspend fun getActiveSupplies(failOnError: Boolean = false): List<String> =
+        getActiveSupplyRecords(failOnError).map { it.id }
+
+    internal suspend fun getActiveSupplyRecords(failOnError: Boolean): List<ActiveSupply> = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
         val url = prefs.getWbSuppliesUrl()
         if (token.isBlank()) {
@@ -115,7 +120,7 @@ class WbSupplyChecker(private val context: Context) {
             return@withContext emptyList()
         }
 
-        val activeList = mutableListOf<String>()
+        val activeList = linkedMapOf<String, ActiveSupply>()
         val limit = 100
         var next = 0L
 
@@ -150,9 +155,9 @@ class WbSupplyChecker(private val context: Context) {
                     val supply = supplies[i].asJsonObject
                     if (supply.has("done") && !supply.get("done").asBoolean) {
                         val supplyId = supply.get("id").asString
-                        if (!activeList.contains(supplyId)) {
-                            activeList.add(supplyId)
-                        }
+                        val createdAt = supply.get("createdAt")?.takeUnless { it.isJsonNull }?.asString
+                        val timestamp = createdAt?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+                        activeList.putIfAbsent(supplyId, ActiveSupply(supplyId, timestamp))
                     }
                 }
 
@@ -166,7 +171,7 @@ class WbSupplyChecker(private val context: Context) {
             }
         } while (true)
 
-        return@withContext activeList
+        return@withContext activeList.values.toList()
     }
 
     suspend fun createSupply(supplyName: String): String? = withContext(Dispatchers.IO) {

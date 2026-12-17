@@ -54,8 +54,8 @@ class WBDeliveryAndQRCodes(private val context: Context) {
             if (response.isSuccessful) {
                 val body = response.body?.string() ?: return@withContext null
                 val jsonObject = JsonParser.parseString(body).asJsonObject
-                val orderIdsArray = jsonObject.getAsJsonArray("orderIds")
-                val orderIds = orderIdsArray?.map { it.asLong } ?: emptyList()
+                val orderIdsArray = jsonObject.getAsJsonArray("orderIds") ?: return@withContext null
+                val orderIds = orderIdsArray.map { it.asLong }
                 Log.i(TAG, "✅ Получены ID заказов поставки $supplyId: $orderIds")
                 orderIds
             } else {
@@ -71,7 +71,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     /**
      * Получение информации о деталях заказов в поставке
      */
-    suspend fun getOrdersDetailsBySupply(orderIds: List<Long>, supplyId: String
+    suspend fun getOrdersDetailsBySupply(
+        orderIds: List<Long>,
+        dateFrom: Long? = null,
+        dateTo: Long? = null
     ): List<WBOrder>? = withContext(Dispatchers.IO) {
         if (orderIds.isEmpty()) return@withContext emptyList()
 
@@ -90,6 +93,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 ?.newBuilder()
                 ?.addQueryParameter("limit", prefs.getLimitForSelectionList().toString())
                 ?.addQueryParameter("next", nextCursor)
+                ?.apply {
+                    dateFrom?.let { addQueryParameter("dateFrom", it.toString()) }
+                    dateTo?.let { addQueryParameter("dateTo", it.toString()) }
+                }
                 ?.build() ?: return@withContext null
 
             val request = Request.Builder()
@@ -127,7 +134,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 return@withContext null
             }
 
-        } while (!nextCursor.isNullOrEmpty() && nextCursor != "0")
+        } while (matchedOrders.size < orderIdSet.size && !nextCursor.isNullOrEmpty() && nextCursor != "0")
 
         return@withContext matchedOrders
     }
@@ -432,7 +439,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         val orderIds = getOrderIdsList(supplyId) ?: return@withContext null
         if (orderIds.isEmpty()) return@withContext null
 
-        val orders = getOrdersDetailsBySupply(orderIds, supplyId) ?: return@withContext null
+        val orders = getOrdersDetailsBySupply(orderIds) ?: return@withContext null
         val tempFile = File(context.cacheDir, "selection_sheet_${supplyId}.csv")
 
         val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
