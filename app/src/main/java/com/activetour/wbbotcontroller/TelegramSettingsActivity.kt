@@ -348,7 +348,7 @@ fun TelegramSettingsScreen(
                                 "Если пропустили окно, нажмите «Ожидают решения» на главном экране.\n\n" +
 
                                 stringResource(R.string.token_storage_notice) + " " +
-                                "Для авторизации приложение отправляет токен напрямую в Telegram по HTTPS. " +
+                                "Приложение использует токен для авторизации в Telegram по HTTPS. " +
                                 "Храните токен в секрете. ",
                         style = MaterialTheme.typography.bodyMedium
                     )

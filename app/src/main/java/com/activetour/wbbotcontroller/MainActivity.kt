@@ -117,7 +117,11 @@ class MainActivity : ComponentActivity() {
                         if (!showSystemMessages) {
                             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                                 SystemJournal.showMessages { message ->
-                                    snackbarHost.showSnackbar(message, actionLabel = "ОК", withDismissAction = true)
+                                    snackbarHost.showSnackbar(
+                                        message,
+                                        actionLabel = "ОК",
+                                        withDismissAction = true
+                                    )
                                 }
                             }
                         }
@@ -128,33 +132,61 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Box {
                             Column(
-                                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .navigationBarsPadding(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 BotControlScreen(
                                     isBotRunning = isBotRunning,
                                     onStartBot = { startBot() },
                                     onStopBot = { stopBot() },
-                                    onSaveSettings = { token -> saveSettings(token) },
                                     onCheckNow = { checkNow() },
-                                    onGetQRCodesAndStickers = { count -> sendToDeliveryAndGetQRCodes(count) },
-                                    onOpenSettings = { openSettings() },
-                                    getBotToken = { preferencesManager.getBotToken() },
+                                    onGetQRCodesAndStickers = { count ->
+                                        sendToDeliveryAndGetQRCodes(
+                                            count
+                                        )
+                                    },
+                                    onOpenWbSettings = {
+                                        startActivity(
+                                            Intent(
+                                                this@MainActivity,
+                                                WbSettingsActivity::class.java
+                                            )
+                                        )
+                                    },
+                                    onOpenTelegramSettings = {
+                                        startActivity(
+                                            Intent(
+                                                this@MainActivity,
+                                                TelegramSettingsActivity::class.java
+                                            )
+                                        )
+                                    },
                                     getCargoSpacesCount = { preferencesManager.getNumberCargoSpaces() },
                                     modifier = Modifier.weight(1f),
                                     onOpenSystemMessages = { showSystemMessages = true },
-                                    pendingRequests = { PendingTelegramRequestsButton(preferencesManager) }
+                                    pendingRequests = {
+                                        PendingTelegramRequestsButton(
+                                            preferencesManager
+                                        )
+                                    }
                                 )
                                 Text(
                                     text = stringResource(R.string.app_version_label, appVersion),
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp,
+                                        vertical = 8.dp
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             SnackbarHost(
                                 hostState = snackbarHost,
-                                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
                             )
                         }
                     }
@@ -250,7 +282,10 @@ class MainActivity : ComponentActivity() {
         }
 
         if (preferencesManager.getAllChatIds().isEmpty()) {
-            Log.w(TAG, "Проверка заказов недоступна. Отправьте СТАРТ в чате Telegram, чтобы привязать чат.")
+            Log.w(
+                TAG,
+                "Проверка заказов недоступна. Отправьте СТАРТ в чате Telegram, чтобы привязать чат."
+            )
             SystemJournal.publish(Notice.CHAT_REQUIRED)
             return
         }
@@ -270,7 +305,8 @@ class MainActivity : ComponentActivity() {
         if (cargoSpaces <= 0) {
             Log.w(TAG, "Запрос QR-кодов отклонён. Укажите количество коробок больше нуля.")
             SystemJournal.publish(Notice.BOX_COUNT_REQUIRED)
-            Toast.makeText(this, "⚠️ Количество коробок должно быть больше 0!", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "⚠️ Количество коробок должно быть больше 0!", Toast.LENGTH_LONG)
+                .show()
             return
         }
         preferencesManager.setNumberCargoSpaces(cargoSpaces)
@@ -284,28 +320,11 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(this, TelegramBotService::class.java)
         intent.putExtra("command", "sendToDeliveryAndGetQRCodes")
         startService(intent)
-        Toast.makeText(this, "Запрос QR-кодов запущен ($cargoSpaces коробок)", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Запрос QR-кодов запущен ($cargoSpaces коробок)", Toast.LENGTH_SHORT)
+            .show()
     }
 
-    private fun saveSettings(token: String) {
-        try {
-            preferencesManager.setBotToken(token)
-            android.widget.Toast.makeText(
-                this,
-                "Настройки сохранены",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
-            Log.d(TAG, "saveSettings: УСПЕШНО")
-        } catch (e: Exception) {
-            Log.e(TAG, "saveSettings: ОШИБКА!", e)
-        }
-    }
 
-    private fun openSettings() {
-        Log.d(TAG, "openSettings: открываем SettingsActivity")
-        val intent = Intent(this, SettingsActivity::class.java)
-        startActivity(intent)
-    }
 }
 
 @Composable
@@ -313,20 +332,17 @@ fun BotControlScreen(
     isBotRunning: Boolean,
     onStartBot: () -> Unit,
     onStopBot: () -> Unit,
-    onSaveSettings: (String) -> Unit,
     onCheckNow: () -> Unit,
     onGetQRCodesAndStickers: (Int) -> Unit,
-    onOpenSettings: () -> Unit,
-    getBotToken: () -> String,
+    onOpenWbSettings: () -> Unit,
+    onOpenTelegramSettings: () -> Unit,
     getCargoSpacesCount: () -> Int,
     modifier: Modifier = Modifier,
     onOpenSystemMessages: () -> Unit = {},
     pendingRequests: @Composable () -> Unit = {}
 ) {
     var showHelpDialog by rememberSaveable { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
     var showCargoDialog by remember { mutableStateOf(false) }
-    var tempToken by remember { mutableStateOf(getBotToken()) }
     var cargoSpacesInput by remember { mutableStateOf(getCargoSpacesCount().toString()) }
 
     Column(
@@ -430,14 +446,22 @@ fun BotControlScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+            onClick = onOpenWbSettings,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+        ) {
+            Text("Настройки для запросов к Wildberries")
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         Button(
-            onClick = onOpenSettings,
+            onClick = onOpenTelegramSettings,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
         ) {
-            Text("⚙ Настройки")
+            Text("Настройки для запросов к Telegram")
         }
 
         TextButton(onClick = onOpenSystemMessages, modifier = Modifier.fillMaxWidth()) {
@@ -459,16 +483,22 @@ fun BotControlScreen(
                     style = MaterialTheme.typography.titleSmall
                 )
                 Text(
-                    text = "• Пока бот включён и телефон в сети, приложение проверяет заказы в фоне. " +
-                        "Интервал по умолчанию — 15 минут. Его можно изменить в настройках Telegram.\n\n" +
-                        "• Напишите СТАРТ в рабочем чате или теме Telegram и подтвердите заявку в приложении. " +
-                        "Туда будут приходить заказы и документы поставок. Пропущенные заявки откройте на главном экране по кнопке «Ожидают решения».\n\n" +
-                        "• Чтобы перенести стикеры, QR-коды и листы подбора в другую тему той же группы, " +
-                        "напишите там ПОСТАВКА и подтвердите заявку.\n\n" +
-                        "• " + stringResource(R.string.chat_menu_hint) + "\n\n" +
-                        "• Для работы нужны интернет и токены Telegram и Wildberries. " +
-                        "Как получить токены, объясняется в настройках. Токены сохраняются на этом телефоне " +
-                        "и передаются соответствующим сервисам для авторизации.",
+                    text = "• Пока бот включён и устройство в сети, приложение проверяет заказы в фоне. " +
+                            "Минимальный интервал проверки — 15 минут. Он установлен по умолчанию и его можно увеличить в настройках Telegram.\n\n" +
+
+                            "• Напишите СТАРТ в рабочем чате или теме Telegram и подтвердите заявку в этом приложении. " +
+
+                            "Если пропустили заявку на добавление чата, нажмите „Ожидают решения“ на главном экране. Кнопка появляется, когда есть заявки требующие Вашего решения.\n " +
+                            "В чат или тему, куда отправлена команда СТАРТ, будут приходить заказы и документы поставок. \n\n" +
+
+                            "• Чтобы перенести стикеры, QR-коды и листы подбора в другую тему той же группы Telegram, " +
+                            "напишите там ПОСТАВКА и подтвердите заявку.\n\n" +
+
+                            "• " + stringResource(R.string.chat_menu_hint) + "\n\n" +
+
+                            "• Для работы нужны интернет и токены Telegram и Wildberries. " +
+                            "Как получить токены, объясняется в настройках. " +
+                            "Токены хранятся в зашифрованном виде только в приложении на этом устройстве.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -478,47 +508,7 @@ fun BotControlScreen(
     }
 
     if (showHelpDialog) {
-        AppHelpDialog(
-            onDismiss = { showHelpDialog = false },
-            onOpenSettings = {
-                showHelpDialog = false
-                onOpenSettings()
-            }
-        )
-    }
-
-    if (showSettingsDialog) {
-        AlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
-            title = { Text("Настройки бота") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = tempToken,
-                        onValueChange = { tempToken = it },
-                        label = { Text("Токен Telegram бота") },
-                        placeholder = { Text("Введите токен от @BotFather") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onSaveSettings(tempToken)
-                        showSettingsDialog = false
-                    }
-                ) {
-                    Text("Сохранить")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSettingsDialog = false }) {
-                    Text("Отмена")
-                }
-            }
-        )
+        AppHelpDialog(onDismiss = { showHelpDialog = false })
     }
 
     if (showCargoDialog) {
@@ -531,7 +521,9 @@ fun BotControlScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = cargoSpacesInput,
-                        onValueChange = { input -> cargoSpacesInput = input.filter { it.isDigit() } },
+                        onValueChange = { input ->
+                            cargoSpacesInput = input.filter { it.isDigit() }
+                        },
                         label = { Text("Количество коробок") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,

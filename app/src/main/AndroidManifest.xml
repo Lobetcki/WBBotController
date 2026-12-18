@@ -35,18 +35,13 @@
         </activity>
 
         <activity
-            android:name=".SettingsActivity"
+            android:name=".WbSettingsActivity"
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.WBBotController" />
 
         <activity
-            android:name=".WbSettingsActivity"
-            android:parentActivityName=".SettingsActivity"
-            android:theme="@style/Theme.WBBotController" />
-
-        <activity
             android:name=".TelegramSettingsActivity"
-            android:parentActivityName=".SettingsActivity"
+            android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.WBBotController" />
 
         <service
