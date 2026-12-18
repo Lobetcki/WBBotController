@@ -162,6 +162,7 @@ fun WbSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
+                Text("Сохранить настройки Wildberries")
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -187,12 +188,14 @@ fun WbSettingsScreen(
             ) {
                 Icon(Icons.Default.Info, contentDescription = null)
                 Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                Text("Как получить базовый токен Wildberries")
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // === Wildberries API Credentials ===
             Text(
+                text = "Подключение кабинета продавца",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
@@ -203,9 +206,25 @@ fun WbSettingsScreen(
                     wbApiToken = it
                     isModified = true
                 },
+                label = { Text("Базовый токен Wildberries") },
+                placeholder = { Text("Введите базовый токен из кабинета WB") },
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text("Ключ доступа к заказам и поставкам") }
             )
+//
+//            Spacer(modifier = Modifier.height(16.dp))
+//
+//            Button(
+//                onClick = {
+//                    val intent = Intent(context, UrlSettingsActivity::class.java)
+//                    context.startActivity(intent)
+//                },
+//                modifier = Modifier.fillMaxWidth(),
+//                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+//            ) {
+//                Text("🔗 Настройка URL адресов API WB")
+//            }
 
             Spacer(modifier = Modifier.height(24.dp))
             HorizontalDivider()
@@ -216,6 +235,7 @@ fun WbSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
+                Text("Сохранить настройки Wildberries")
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -234,8 +254,20 @@ fun WbSettingsScreen(
     if (showTokenInfoDialog) {
         AlertDialog(
             onDismissRequest = { showTokenInfoDialog = false },
+            title = { Text("Как получить базовый токен Wildberries") },
             text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
+                        text = "1. Войдите в кабинет продавца на seller.wildberries.ru как владелец.\n" +
+                                "2. Откройте «Интеграции по API» и нажмите «Создать новый токен».\n" +
+                                "3. На вкладке «Для интеграции вручную» выберите «Базовый токен». " +
+                                "Выберите категорию «Маркетплейс» и доступ «Чтение и запись», чтобы получать заказы " +
+                                "и работать с поставками.\n" +
+                                "4. Скопируйте ключ сразу после создания, вставьте его в поле «Базовый токен Wildberries» " +
+                                "и нажмите «Сохранить настройки Wildberries». Храните токен в секрете.\n\n" +
+                                stringResource(R.string.token_storage_notice) + " " +
+                                "При стандартных настройках приложение отправляет токен напрямую в Wildberries " +
+                                "по HTTPS для авторизации. Если изменить адрес API, запрос с токеном уйдёт на указанный адрес.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -243,6 +275,11 @@ fun WbSettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showTokenInfoDialog = false }) {
                     Text("Понятно")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { uriHandler.openUri(PreferencesManager.WB_TOKEN_GUIDE_URL) }) {
+                    Text("Инструкция Wildberries")
                 }
             }
         )
