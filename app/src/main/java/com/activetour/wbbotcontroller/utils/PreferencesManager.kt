@@ -631,7 +631,7 @@ class PreferencesManager(context: Context) {
         val routePrefixes = listOf(
             "orders_thread_id_", "supply_thread_id_", "message_thread_id_", "paused_chat_role_",
             requestPrefix(false), requestPrefix(true), "deferred_${requestPrefix(false)}",
-            "deferred_${requestPrefix(true)}", "supply_num_"
+            "deferred_${requestPrefix(true)}", "supply_num_", "prepared_supply_"
         )
         val routes = prefs.all.keys.filter { key ->
             key in routeKeys || routePrefixes.any(key::startsWith)
@@ -743,6 +743,14 @@ class PreferencesManager(context: Context) {
     fun getNumberCargoSpaces(): Int = prefs.getInt("number_cargo_spaces", 0)
     /** Сохраняет введённое количество грузомест. */
     fun setNumberCargoSpaces(numberCargoSpaces: Int) = prefs.edit().putInt("number_cargo_spaces", numberCargoSpaces).apply()
+
+    /** Хранит состав поставки, для которого был отправлен полный комплект. */
+    fun getPreparedSupply(supplyId: String): String? =
+        prefs.getString("prepared_supply_$supplyId", null)
+
+    fun setPreparedSupply(supplyId: String, contents: String?) {
+        prefs.edit().putString("prepared_supply_$supplyId", contents).apply()
+    }
 
     // ==================== Нумерация поставок ====================
 
