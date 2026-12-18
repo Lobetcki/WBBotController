@@ -42,6 +42,7 @@ internal fun TelegramChatPicker(
     var result by remember(token) { mutableStateOf("") }
     var chatToBlock by remember(token) { mutableStateOf<String?>(null) }
     var chatToRemove by remember(token) { mutableStateOf<String?>(null) }
+    var chatToDelete by remember(token) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val lookup = remember(prefs, token) { TelegramChatLookup(prefs, token) }
 
@@ -78,31 +79,47 @@ internal fun TelegramChatPicker(
     chatToBlock?.let { id ->
         TelegramBlockChatDialog(prefs, id, onClose = { chatToBlock = null })
     }
-    val removingId = chatToRemove
+    val removingId = chatToDelete ?: chatToRemove
     if (removingId != null) {
+        val permanent = chatToDelete != null
+        val closeConfirmation = {
+            chatToRemove = null
+            chatToDelete = null
+        }
         AlertDialog(
-            onDismissRequest = { chatToRemove = null },
-            title = { Text("Удалить чат из списка?") },
+            onDismissRequest = closeConfirmation,
+            title = { Text(if (permanent) "Удалить чат навсегда?" else "Удалить чат из списка?") },
             text = {
                 val name = prefs.getChatTitle(removingId) ?: "Чат"
                 Text(
-                    "$name (ID $removingId) исчезнет из списка доступных чатов. " +
-                        "Чтобы вернуть его в список, найдите чат по ID."
+                    if (permanent) {
+                        val blockNotice = if (prefs.isTelegramChatBlocked(removingId)) " Блокировка чата тоже будет удалена." else ""
+                        "$name (ID $removingId) и его настройки будут удалены из приложения. " +
+                            "Восстановить прежние привязки нельзя.$blockNotice Записи в журнале останутся. " +
+                            "Если бота снова добавят в чат, его можно будет подключить заново."
+                    } else {
+                        "$name (ID $removingId) исчезнет из списка доступных чатов. " +
+                            "Чтобы вернуть его в список, найдите чат по ID."
+                    }
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val topics = prefs.getTelegramChatNoticeTopics(removingId)
-                    prefs.hideTelegramChatFromDirectory(removingId)
-                    prefs.getChatBindingRequests().filter { it.chatId == removingId }
-                        .forEach { prefs.dismissChatBindingRequest(it) }
-                    TelegramChatNotices.send(prefs, removingId, topics, "Чат удалён из списка в приложении.")
+                    if (permanent) {
+                        prefs.deleteUnavailableTelegramChat(removingId)
+                    } else {
+                        val topics = prefs.getTelegramChatNoticeTopics(removingId)
+                        prefs.hideTelegramChatFromDirectory(removingId)
+                        prefs.getChatBindingRequests().filter { it.chatId == removingId }
+                            .forEach { prefs.dismissChatBindingRequest(it) }
+                        TelegramChatNotices.send(prefs, removingId, topics, "Чат удалён из списка в приложении.")
+                    }
                     selected = selected - removingId
-                    chatToRemove = null
-                }) { Text("Удалить") }
+                    closeConfirmation()
+                }) { Text(if (permanent) "Удалить навсегда" else "Удалить") }
             },
             dismissButton = {
-                TextButton(onClick = { chatToRemove = null }) { Text("Отмена") }
+                TextButton(onClick = closeConfirmation) { Text("Отмена") }
             }
         )
         return
@@ -173,7 +190,12 @@ internal fun TelegramChatPicker(
                 if (unavailable.isNotEmpty()) {
                     Text("Недоступные чаты")
                     Text("Чтобы восстановить доступ, снова добавьте бота в группу.")
-                    for (id in unavailable) Text("${prefs.getChatTitle(id) ?: "Чат"} · $id")
+                    for (id in unavailable) {
+                        Text("${prefs.getChatTitle(id) ?: "Чат"} · $id")
+                        TextButton(enabled = !busy, onClick = { chatToDelete = id }) {
+                            Text("Удалить навсегда")
+                        }
+                    }
                 }
                 BlockedTelegramChats(prefs, blocked, enabled = !busy)
                 if (busy) Text("Проверяем доступ бота…")

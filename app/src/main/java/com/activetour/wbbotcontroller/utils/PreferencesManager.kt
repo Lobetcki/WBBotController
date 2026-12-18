@@ -495,6 +495,24 @@ class PreferencesManager(context: Context) {
         }
     }
 
+    /** Удаляет локальные данные недоступного чата и его привязки. */
+    fun deleteUnavailableTelegramChat(chatId: String) {
+        val unavailable = getUnavailableTelegramChatIds()
+        if (chatId !in unavailable) return
+
+        forgetTelegramChat(chatId)
+        val hiddenKey = hiddenTelegramChatsKey()
+        val editor = prefs.edit()
+            .putStringSet(unavailableTelegramChatsKey(), unavailable - chatId)
+            .putStringSet(hiddenKey, prefs.getStringSet(hiddenKey, emptySet()).orEmpty() - chatId)
+            .putStringSet("telegram_blocked_chat_ids", getBlockedTelegramChatIds() - chatId)
+            .remove("chat_title_false_$chatId")
+        if (prefs.getString("message_thread_chat_id", null) == chatId) {
+            editor.remove("message_thread_chat_id").remove("message_thread_id")
+        }
+        editor.apply()
+    }
+
     /** Возвращает темы, в которых ожидают решение или получают рассылку. */
     fun getTelegramChatNoticeTopics(chatId: String): Set<Int> = buildSet {
         if (hasOrderChat(chatId)) add(getOrdersThreadId(chatId))
