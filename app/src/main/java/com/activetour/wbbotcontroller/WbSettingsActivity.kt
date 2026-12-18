@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import com.activetour.wbbotcontroller.ui.TelegramBindingDialog
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.activetour.wbbotcontroller.ui.theme.WBBotControllerTheme
@@ -66,6 +69,7 @@ class WbSettingsActivity : ComponentActivity() {
 
         setContent {
             WBBotControllerTheme {
+                TelegramBindingDialog(this@WbSettingsActivity.lifecycle)
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -87,6 +91,7 @@ fun WbSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
 
     var wbApiToken by remember { mutableStateOf(preferencesManager.getWbApiToken()) }
 
@@ -97,10 +102,13 @@ fun WbSettingsScreen(
     var saveSuccess by remember { mutableStateOf(false) }
 
     fun saveAllSettings() {
-        preferencesManager.setWbApiToken(wbApiToken)
+        val routesReset = preferencesManager.setWbApiToken(wbApiToken)
         isModified = false
         saveSuccess = true
-        Toast.makeText(context, "Настройки Wildberries сохранены", Toast.LENGTH_SHORT).show()
+        val message = if (routesReset) "Кабинет Wildberries изменился. Включите бота и подключите чаты заново."
+            else "Настройки Wildberries сохранены"
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        if (routesReset) com.activetour.wbbotcontroller.utils.SystemJournal.recordVisible(message)
 
         CoroutineScope(Dispatchers.Main).launch {
             delay(2000)
@@ -154,7 +162,6 @@ fun WbSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("💾 Сохранить настройки WB")
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -180,14 +187,12 @@ fun WbSettingsScreen(
             ) {
                 Icon(Icons.Default.Info, contentDescription = null)
                 Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                Text("ℹ️ Как получить токен WB")
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // === Wildberries API Credentials ===
             Text(
-                text = "📦 Wildberries API",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
@@ -198,25 +203,9 @@ fun WbSettingsScreen(
                     wbApiToken = it
                     isModified = true
                 },
-                label = { Text("API Токен WB") },
-                placeholder = { Text("Введите токен из кабинета WB") },
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Обязательное поле для получения заказов и поставок") }
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = {
-                    val intent = Intent(context, UrlSettingsActivity::class.java)
-                    context.startActivity(intent)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-            ) {
-                Text("🔗 Настройка URL адресов API WB")
-            }
 
             Spacer(modifier = Modifier.height(24.dp))
             HorizontalDivider()
@@ -227,7 +216,6 @@ fun WbSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("💾 Сохранить настройки WB")
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -246,18 +234,8 @@ fun WbSettingsScreen(
     if (showTokenInfoDialog) {
         AlertDialog(
             onDismissRequest = { showTokenInfoDialog = false },
-            title = { Text("ℹ️ Как получить токен Wildberries API") },
             text = {
-                Column {
                     Text(
-                        text = "Пошаговая инструкция для кабинета продавца WB:\n\n" +
-                                "1. Зайдите в личный кабинет продавца Wildberries (seller.wildberries.ru).\n" +
-                                "2. В правом верхнем углу нажмите на имя профиля или наименование компании.\n" +
-                                "3. Перейдите в раздел «Настройки» → «Доступ к API» (Интеграции по API).\n" +
-                                "4. Нажмите кнопку «Создать новый токен».\n" +
-                                "5. Введите название токена (например, WBBotController).\n" +
-                                "6. Выберите категории: «Маркетплейс», «Статистика» и «Контент» с правами «Чтение и запись».\n" +
-                                "7. Нажмите «Создать токен» и скопируйте полученный ключ в поле выше.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }

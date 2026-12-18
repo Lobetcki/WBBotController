@@ -2,11 +2,13 @@ package com.activetour.wbbotcontroller.worker
 
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.activetour.wbbotcontroller.utils.AppLog as Log
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.activetour.wbbotcontroller.service.TelegramBotService
 import com.activetour.wbbotcontroller.utils.PreferencesManager
+import com.activetour.wbbotcontroller.utils.SystemJournal
+import com.activetour.wbbotcontroller.utils.UserJournalMessage
 
 class CheckOrdersWorker(
     context: Context,
@@ -22,7 +24,7 @@ class CheckOrdersWorker(
             val prefs = PreferencesManager(applicationContext)
 
             // Проверяем, включён ли бот
-            if (!prefs.isBotEnabled()) {
+            if (!prefs.isBotEnabled() || !TelegramBotService.isRunning) {
                 Log.d(TAG, "Бот выключен, проверка отменена")
                 return Result.success()
             }
@@ -36,7 +38,7 @@ class CheckOrdersWorker(
                 intent.putExtra("command", "autoCheck")
                 applicationContext.startService(intent)
 
-                Log.d(TAG, "✅ doWork: проверка выполнена")
+                Log.i(TAG, "Запрос фоновой проверки заказов передан Telegram-сервису.")
             } else {
                 Log.d(TAG,"doWork: чат ещё не активирован, первая проверка отложена до получения сообщения"
                 )
@@ -45,6 +47,8 @@ class CheckOrdersWorker(
             Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка при проверке заказов: ${e.message}", e)
+            PreferencesManager(applicationContext).reportBotError("Не удалось запустить фоновую проверку заказов.")
+            SystemJournal.publish(UserJournalMessage.AUTO_CHECK_FAILED)
             Result.retry()
         }
     }

@@ -2,10 +2,11 @@ package com.activetour.wbbotcontroller.service
 
 import android.content.Context
 import android.util.Base64
-import android.util.Log
+import com.activetour.wbbotcontroller.utils.AppLog as Log
 import com.activetour.wbbotcontroller.model.StickerForOrder
 import com.activetour.wbbotcontroller.model.WBOrder
 import com.activetour.wbbotcontroller.utils.PreferencesManager
+import com.activetour.wbbotcontroller.utils.UserJournalMessage
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
@@ -13,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
@@ -26,7 +26,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         private const val TAG = "WBDeliveryAndQRCodes"
     }
 
-    private val client = OkHttpClient()
+    private val client = WbHttp.client
     private val gson = Gson()
     private val prefs = PreferencesManager(context)
     private val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -53,8 +53,8 @@ class WBDeliveryAndQRCodes(private val context: Context) {
             if (response.isSuccessful) {
                 val body = response.body?.string() ?: return@withContext null
                 val jsonObject = JsonParser.parseString(body).asJsonObject
-                val orderIdsArray = jsonObject.getAsJsonArray("orderIds")
-                val orderIds = orderIdsArray?.map { it.asLong } ?: emptyList()
+                val orderIdsArray = jsonObject.getAsJsonArray("orderIds") ?: return@withContext null
+                val orderIds = orderIdsArray.map { it.asLong }
                 Log.i(TAG, "✅ Получены ID заказов поставки $supplyId: $orderIds")
                 orderIds
             } else {
@@ -70,7 +70,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     /**
      * Получение информации о деталях заказов в поставке
      */
-    suspend fun getOrdersDetailsBySupply(orderIds: List<Long>, supplyId: String
+    suspend fun getOrdersDetailsBySupply(
+        orderIds: List<Long>,
+        dateFrom: Long? = null,
+        dateTo: Long? = null
     ): List<WBOrder>? = withContext(Dispatchers.IO) {
         if (orderIds.isEmpty()) return@withContext emptyList()
 
@@ -89,6 +92,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 ?.newBuilder()
                 ?.addQueryParameter("limit", prefs.getLimitForSelectionList().toString())
                 ?.addQueryParameter("next", nextCursor)
+                ?.apply {
+                    dateFrom?.let { addQueryParameter("dateFrom", it.toString()) }
+                    dateTo?.let { addQueryParameter("dateTo", it.toString()) }
+                }
                 ?.build() ?: return@withContext null
 
             val request = Request.Builder()
@@ -126,7 +133,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 return@withContext null
             }
 
-        } while (!nextCursor.isNullOrEmpty() && nextCursor != "0")
+        } while (matchedOrders.size < orderIdSet.size && !nextCursor.isNullOrEmpty() && nextCursor != "0")
 
         return@withContext matchedOrders
     }
@@ -220,20 +227,42 @@ class WBDeliveryAndQRCodes(private val context: Context) {
      * Запрос QR-кодов грузомест (коробок) поставки от WB API
      */
     data class QrResult(val files: List<File>, val errorMessage: String?)
-    data class DeliveryResult(val success: Boolean, val errorMessage: String?)
+    data class DeliveryResult(
+        val success: Boolean,
+        val errorMessage: String?,
+        val userMessage: String? = null,
+        val journalNotice: UserJournalMessage? = null
+    )
 
     private fun parseWbError(responseBody: String, responseCode: Int): String {
-        if (responseBody.isBlank()) return "HTTP ошибка ${responseCode}"
-        return try {
-            val json = JsonParser.parseString(responseBody).asJsonObject
-            when {
-                json.has("message") && !json.get("message").isJsonNull -> json.get("message").asString
-                json.has("errorText") && !json.get("errorText").isJsonNull -> json.get("errorText").asString
-                json.has("error") && !json.get("error").isJsonNull -> json.get("error").asString
-                else -> responseBody.take(200)
+        val body = responseBody.trim()
+        if (body.isNotEmpty()) {
+            val parsed = runCatching { JsonParser.parseString(body) }.getOrNull()
+            if (parsed?.isJsonObject == true) {
+                val json = parsed.asJsonObject
+                for (field in listOf("message", "errorText", "detail", "error", "title")) {
+                    val value = json.get(field)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    val message = value?.asString?.trim()
+                    if (!message.isNullOrEmpty()) return message
+                }
+            } else if (parsed == null && !body.startsWith("<") && !body.startsWith("{") && !body.startsWith("[")) {
+                return body.take(200)
+            } else if (parsed?.isJsonPrimitive == true && parsed.asJsonPrimitive.isString) {
+                val message = parsed.asString.trim()
+                if (message.isNotEmpty()) return message
             }
-        } catch (_: Exception) {
-            responseBody.take(200).ifBlank { "HTTP ошибка ${responseCode}" }
+        }
+
+        return when (responseCode) {
+            400, 422 -> "Wildberries отклонил данные. Проверьте параметры поставки."
+            401 -> "Проверьте токен Wildberries в настройках."
+            402 -> "Wildberries требует оплату. Проверьте уведомления в кабинете."
+            403 -> "Проверьте права токена Wildberries."
+            404 -> "Wildberries не нашёл поставку или запрошенные данные."
+            409 -> "Wildberries отклонил операцию. Проверьте статус поставки и число грузомест."
+            429 -> "Слишком много запросов. Повторите чуть позже."
+            in 500..599 -> "Wildberries временно недоступен. Повторите позже."
+            else -> "Не удалось выполнить операцию в Wildberries. Проверьте поставку и повторите."
         }
     }
 
@@ -247,11 +276,8 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         }
 
         val trbxIds = getTrbxIdsForSupply(supplyId)
-        if (trbxIds == null) {
-            return@withContext QrResult(emptyList(), "Не удалось получить список грузомест (ошибка запроса GET /trbx)")
-        }
-        if (trbxIds.isEmpty()) {
-            return@withContext QrResult(emptyList(), "У поставки $supplyId отсутствуют зарегистрированные грузоместа (trbx). Сначала добавьте грузоместа.")
+        if (trbxIds.isNullOrEmpty()) {
+            return@withContext QrResult(emptyList(), "У поставки $supplyId нет зарегистрированных грузомест. Сначала сформируйте поставку и укажите количество коробок.")
         }
 
         val type = prefs.getTypeFileQRCodes().lowercase()
@@ -279,7 +305,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
             if (response.isSuccessful) {
                 val jsonObject = JsonParser.parseString(bodyString).asJsonObject
                 if (!jsonObject.has("stickers")) {
-                    return@withContext QrResult(emptyList(), "Ответ WB API не содержит поле 'stickers': $bodyString")
+                    return@withContext QrResult(emptyList(), "Wildberries не вернул QR-стикеры коробок.")
                 }
                 val stickersArray = jsonObject.getAsJsonArray("stickers")
                 val resultFiles = mutableListOf<File>()
@@ -287,8 +313,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 for ((index, element) in stickersArray.withIndex()) {
                     val stickerObj = element.asJsonObject
                     val fileContent = stickerObj.get("file")
-                        ?.takeUnless { it.isJsonNull }
+                        ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                         ?.asString
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
                         .orEmpty()
                     if (fileContent.isNotEmpty()) {
                         try {
@@ -328,7 +356,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     /**
      * Вспомогательный метод для получения ID грузомест поставки
      */
-    private suspend fun getTrbxIdsForSupply(supplyId: String): List<String>? = withContext(Dispatchers.IO) {
+    suspend fun getTrbxIdsForSupply(supplyId: String): List<String>? = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
         val url = prefs.getWBListBoxIDsUrl().replace("{supplyId}", supplyId).replace("%s", supplyId)
 
@@ -347,15 +375,17 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 val trbxArray = jsonObject.getAsJsonArray("trbxes")
                     ?: jsonObject.getAsJsonArray("trbxs")
                     ?: run {
-                        Log.e(TAG, "❌ В ответе GET /trbx отсутствует поле trbxes/trbxs: $bodyString")
+                        Log.e(TAG, "❌ В ответе GET /trbx отсутствует поле trbxes/trbxs")
                         return@withContext null
                     }
                 trbxArray.mapNotNull { element ->
                     element.takeIf { it.isJsonObject }
                         ?.asJsonObject
                         ?.get("id")
-                        ?.takeUnless { it.isJsonNull }
+                        ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                         ?.asString
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
                 }
             } else {
                 val errorBody = response.body?.string().orEmpty()
@@ -371,8 +401,8 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     /**
      * Добавить количество грузомест в поставку с детализацией ошибки
      */
-    suspend fun addCargoLocations(supplyId: String): DeliveryResult = withContext(Dispatchers.IO) {
-        val numberCargoSpaces = prefs.getNumberCargoSpaces()
+    suspend fun addCargoLocations(supplyId: String, cargoCount: Int? = null): DeliveryResult = withContext(Dispatchers.IO) {
+        val numberCargoSpaces = cargoCount ?: prefs.getNumberCargoSpaces()
         if (numberCargoSpaces < 1) return@withContext DeliveryResult(false, "Количество грузомест меньше 1")
         val token = prefs.getWbApiToken()
         if (token.isBlank()) return@withContext DeliveryResult(false, "WB API токен не настроен")
@@ -390,7 +420,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         return@withContext try {
             val response = client.newCall(request).execute()
             val bodyString = response.body?.string().orEmpty()
-            if (response.isSuccessful || response.code == 200 || response.code == 204 || response.code == 409) {
+            if (response.isSuccessful) {
                 DeliveryResult(true, null)
             } else {
                 val err = parseWbError(bodyString, response.code)
@@ -408,7 +438,8 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         val orderIds = getOrderIdsList(supplyId) ?: return@withContext null
         if (orderIds.isEmpty()) return@withContext null
 
-        val orders = getOrdersDetailsBySupply(orderIds, supplyId) ?: return@withContext null
+        val orders = getOrdersDetailsBySupply(orderIds) ?: return@withContext null
+        if (orders.map { it.id }.toSet() != orderIds.toSet()) return@withContext null
         val tempFile = File(context.cacheDir, "selection_sheet_${supplyId}.csv")
 
         val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
@@ -435,6 +466,16 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         return@withContext tempFile
     }
 
+    internal data class SupplyContents(val orders: Set<Long>, val boxes: Set<String>) {
+        fun fingerprint(): String = orders.sorted().joinToString(",") + "|" + boxes.sorted().joinToString(",")
+    }
+
+    internal suspend fun getSupplyContents(supplyId: String): SupplyContents? {
+        val orders = getOrderIdsList(supplyId) ?: return null
+        val boxes = getTrbxIdsForSupply(supplyId) ?: return null
+        return SupplyContents(orders.toSet(), boxes.toSet())
+    }
+
     private fun escapeCsv(value: String): String {
         val needQuotes = value.contains(';') || value.contains('"') || value.contains('\n') || value.contains('\r')
         return if (needQuotes) {
@@ -455,22 +496,36 @@ class WBDeliveryAndQRCodes(private val context: Context) {
     /**
      * Передать поставку в доставку с детализацией ошибки от WB API
      */
-    suspend fun sendToDeliveryWithDetails(supplyId: String, cargoSpacesCount: Int = prefs.getNumberCargoSpaces()): DeliveryResult = withContext(Dispatchers.IO) {
-        val actualTrbxCount = getTrbxCountForSupply(supplyId)
-        if (actualTrbxCount <= 0) {
-            Log.e(TAG, "❌ Передача в доставку заблокирована: у поставки $supplyId на сервере WB 0 грузомест!")
-            return@withContext DeliveryResult(
-                false,
-                "У поставки $supplyId на сервере Wildberries зарегистрировано 0 грузомест (коробок). Сначала вызовите 'поставка' или '📦 Сформировать поставку' и укажите количество коробок."
-            )
+    suspend fun sendToDeliveryWithDetails(supplyId: String): DeliveryResult = withContext(Dispatchers.IO) {
+        val routingGeneration = prefs.getWbRoutingGeneration()
+        val boxIds = getTrbxIdsForSupply(supplyId)
+        val blockedMessage = when {
+            boxIds == null -> "Не удалось проверить грузоместа в Wildberries. Передача в доставку отменена."
+            boxIds.isEmpty() -> "У поставки нет зарегистрированных коробок. Сначала сформируйте поставку и укажите количество коробок."
+            else -> null
         }
-
-        val effectiveCount = if (cargoSpacesCount > 0) cargoSpacesCount else actualTrbxCount
+        if (blockedMessage != null) {
+            Log.w(TAG, "Поставка $supplyId. $blockedMessage")
+            val notice = if (boxIds == null) UserJournalMessage.BOX_CHECK_FAILED
+                else UserJournalMessage.BOXES_NOT_REGISTERED
+            return@withContext DeliveryResult(false, blockedMessage, blockedMessage, notice)
+        }
+        val orders = getOrderIdsList(supplyId)?.toSet()
+        val boxes = checkNotNull(boxIds).toSet()
+        val prepared = prefs.getPreparedSupply(supplyId)
+        if (orders.isNullOrEmpty() || prepared != SupplyContents(orders, boxes).fingerprint()) {
+            val message = "Сначала сформируйте поставку заново. Нужны QR-коды всех коробок, стикеры всех заказов и лист подбора."
+            return@withContext DeliveryResult(false, message, message, UserJournalMessage.SUPPLY_DOCUMENTS_REQUIRED)
+        }
+        val actualTrbxCount = boxes.size
         val token = prefs.getWbApiToken()
         if (token.isBlank()) return@withContext DeliveryResult(false, "WB API токен не настроен")
 
+        if (routingGeneration != prefs.getWbRoutingGeneration()) {
+            return@withContext DeliveryResult(false, "Кабинет Wildberries изменился. Передача отменена.")
+        }
         val url = "${prefs.getWbSuppliesUrl()}/$supplyId/deliver"
-        val jsonBody = gson.toJson(mapOf("cargoSpacesCount" to effectiveCount))
+        val jsonBody = gson.toJson(mapOf("cargoSpacesCount" to actualTrbxCount))
         val body = jsonBody.toRequestBody(mediaType)
 
         val request = Request.Builder()
@@ -482,8 +537,9 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         return@withContext try {
             val response = client.newCall(request).execute()
             val bodyString = response.body?.string().orEmpty()
-            Log.i(TAG, "📦 Ответ WB на deliver [supplyId=$supplyId]: код=${response.code}, тело=$bodyString")
+            Log.i(TAG, "📦 Ответ WB на deliver [supplyId=$supplyId, cargoSpacesCount=$actualTrbxCount]: код=${response.code}")
             if (response.isSuccessful && (response.code == 200 || response.code == 204)) {
+                prefs.setPreparedSupply(supplyId, null)
                 DeliveryResult(true, null)
             } else {
                 val err = parseWbError(bodyString, response.code)
@@ -495,9 +551,9 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         }
     }
 
-    suspend fun sendToDelivery(supplyId: String, cargoSpacesCount: Int = prefs.getNumberCargoSpaces()): Boolean {
-        return sendToDeliveryWithDetails(supplyId, cargoSpacesCount).success
-    }
+//    suspend fun sendToDelivery(supplyId: String, cargoSpacesCount: Int = prefs.getNumberCargoSpaces()): Boolean {
+//        return sendToDeliveryWithDetails(supplyId).success
+//    }
 
     /**
      * Объединяет все отдельные файлы стикеров в один единый многостраничный PDF-файл
@@ -524,10 +580,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 pageIndex++
             }
 
-            if (pageIndex == 1) {
-                pdfDocument.close()
-                return null
-            }
+            if (pageIndex - 1 != stickers.size) return null
 
             FileOutputStream(outputFile).use { fos ->
                 pdfDocument.writeTo(fos)
@@ -536,6 +589,53 @@ class WBDeliveryAndQRCodes(private val context: Context) {
             outputFile
         } catch (e: Exception) {
             Log.e(TAG, "❌ Ошибка объединения стикеров в PDF: ${e.message}", e)
+            null
+        } finally {
+            try {
+                pdfDocument.close()
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Объединяет QR-стикеры коробок (грузомест) поставки в PDF-файл (для конкретной коробки или для всех)
+     */
+    fun createMergedQrCodesPdf(qrFiles: List<File>, supplyId: String, boxIndex: Int? = null): File? {
+        val validFiles = if (boxIndex != null && boxIndex > 0 && boxIndex <= qrFiles.size) {
+            listOf(qrFiles[boxIndex - 1]).filter { it.exists() }
+        } else {
+            qrFiles.filter { it.exists() }
+        }
+        if (validFiles.isEmpty()) return null
+
+        val fileName = if (boxIndex != null) "qr_code_${supplyId}_box_${boxIndex}.pdf" else "qr_codes_${supplyId}.pdf"
+        val outputFile = File(context.cacheDir, fileName)
+        val pdfDocument = android.graphics.pdf.PdfDocument()
+
+        return try {
+            var pageIndex = 1
+            for (file in validFiles) {
+                val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: continue
+
+                val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, pageIndex).create()
+                val page = pdfDocument.startPage(pageInfo)
+
+                page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+                pdfDocument.finishPage(page)
+
+                bitmap.recycle()
+                pageIndex++
+            }
+
+            if (pageIndex - 1 != validFiles.size) return null
+
+            FileOutputStream(outputFile).use { fos ->
+                pdfDocument.writeTo(fos)
+            }
+            Log.i(TAG, "✅ Создан PDF-файл с QR-кодом коробки: ${outputFile.absolutePath}")
+            outputFile
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Ошибка объединения QR-кодов в PDF: ${e.message}", e)
             null
         } finally {
             try {

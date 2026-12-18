@@ -1,13 +1,15 @@
 package com.activetour.wbbotcontroller
 
 import android.os.Bundle
+import com.activetour.wbbotcontroller.ui.ChatBindingsSettings
+import com.activetour.wbbotcontroller.ui.OtherPhonesBotWarning
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import com.activetour.wbbotcontroller.ui.TelegramBindingDialog
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,10 +45,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -69,6 +73,7 @@ class MaxSettingsActivity : ComponentActivity() {
 
         setContent {
             WBBotControllerTheme {
+                TelegramBindingDialog(this@MaxSettingsActivity.lifecycle)
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -93,28 +98,26 @@ fun MaxSettingsScreen(
 
     // MAX Settings State
     var maxBotToken by remember { mutableStateOf(preferencesManager.getMaxBotToken()) }
-    var maxOrdersChatId by remember { mutableStateOf(preferencesManager.getMaxOrdersChatId()) }
-    var maxSupplyChatId by remember { mutableStateOf(preferencesManager.getMaxSupplyChatId()) }
-    var maxOrdersThreadId by remember { mutableStateOf(preferencesManager.getMaxOrdersThreadId().let { if (it == 0) "" else it.toString() }) }
-    var maxSupplyThreadId by remember { mutableStateOf(preferencesManager.getMaxSupplyThreadId().let { if (it == 0) "" else it.toString() }) }
     var checkInterval by remember { mutableStateOf(preferencesManager.getMaxCheckIntervalMinutes().toString()) }
 
     var isModified by remember { mutableStateOf(false) }
     var showUnsavedDialog by remember { mutableStateOf(false) }
     var showTokenInfoDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showOtherPhonesWarning by rememberSaveable { mutableStateOf(false) }
+    var leaveAfterWarning by rememberSaveable { mutableStateOf(false) }
     var saveSuccess by remember { mutableStateOf(false) }
 
-    fun saveAllSettings() {
+    fun saveAllSettings(exitAfterSave: Boolean = false) {
+        val newToken = maxBotToken.trim()
+        val tokenChanged = newToken.isNotEmpty() && newToken != preferencesManager.getMaxBotToken()
+        if (tokenChanged) {
+            leaveAfterWarning = exitAfterSave
+            showOtherPhonesWarning = true
+        }
         preferencesManager.setMaxBotToken(maxBotToken)
-        preferencesManager.setMaxOrdersChatId(maxOrdersChatId)
-        preferencesManager.setMaxSupplyChatId(maxSupplyChatId)
 
-        val oThread = maxOrdersThreadId.toIntOrNull() ?: 0
-        preferencesManager.setMaxOrdersThreadId(oThread)
 
-        val sThread = maxSupplyThreadId.toIntOrNull() ?: 0
-        preferencesManager.setMaxSupplyThreadId(sThread)
 
         checkInterval.toIntOrNull()?.let {
             if (it >= 15) {
@@ -132,6 +135,7 @@ fun MaxSettingsScreen(
             delay(2000)
             saveSuccess = false
         }
+        if (exitAfterSave && !tokenChanged) onBack()
     }
 
     fun handleBackPress() {
@@ -233,59 +237,7 @@ fun MaxSettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedTextField(
-                value = maxOrdersChatId,
-                onValueChange = {
-                    maxOrdersChatId = it
-                    isModified = true
-                },
-                label = { Text("ID чата Заказов (MAX)") },
-                placeholder = { Text("ID чата в MAX для заказов") },
-                modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Определится автоматически при команде СТАРТ в чате MAX или укажите вручную") }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = maxSupplyChatId,
-                onValueChange = {
-                    maxSupplyChatId = it
-                    isModified = true
-                },
-                label = { Text("ID чата Поставок (MAX)") },
-                placeholder = { Text("ID чата в MAX для стикеров и QR-кодов") },
-                modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Определится автоматически при команде ПОСТАВКА в чате MAX или укажите вручную") }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = maxOrdersThreadId,
-                    onValueChange = {
-                        maxOrdersThreadId = it
-                        isModified = true
-                    },
-                    label = { Text("Тема Заказов") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                OutlinedTextField(
-                    value = maxSupplyThreadId,
-                    onValueChange = {
-                        maxSupplyThreadId = it
-                        isModified = true
-                    },
-                    label = { Text("Тема Поставок") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            ChatBindingsSettings(preferencesManager, isMax = true)
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -301,10 +253,9 @@ fun MaxSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "• Chat ID и ID подчатов можно указать вручную выше или определить автоматически\n" +
-                                "• Команда СТАРТ в чате MAX активирует бота и привязывает заказы и поставки WB к текущему чату MAX\n" +
-                                "• Команда ПОСТАВКА в чате MAX перенаправляет стикеры, QR-коды и листы подбора в нужную тему MAX\n" +
-                                "• Вы можете разделять рабочие каналы для логистов и упаковщиков в MAX",
+                        text = "Отправьте СТАРТ в рабочем чате и подтвердите заявку на этом экране.\n\n" +
+                                "Чтобы перенести стикеры, QR-коды и листы подбора в другую тему " +
+                                "уже подключённого чата, отправьте там ПОСТАВКА и подтвердите новую заявку.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -354,29 +305,7 @@ fun MaxSettingsScreen(
                 Text("🔄 Сбросить настройки MAX")
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "ℹ️ Как настроить MAX Мессенджер",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "🔹 Токен MAX Мессенджера:\n" +
-                                "   1. Скопируйте API токен бота из консоли администрирования MAX Мессенджера\n" +
-                                "   2. Вставьте полученный токен в поле выше\n\n" +
-                                "🔹 Настройка чатов MAX:\n" +
-                                "   1. Введите Chat ID чатов MAX вручную или отправьте команду СТАРТ в чате MAX\n" +
-                                "   2. Все уведомления о заказах, стикеры PDF, QR-коды и листы подбора WB будут автоматически отправляться в MAX Мессенджер.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
         }
     }
 
@@ -384,15 +313,16 @@ fun MaxSettingsScreen(
     if (showTokenInfoDialog) {
         AlertDialog(
             onDismissRequest = { showTokenInfoDialog = false },
-            title = { Text("ℹ️ Как получить токен MAX Мессенджера") },
+            title = { Text("Как получить токен MAX") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        text = "Пошаговая инструкция:\n\n" +
-                                "1. Откройте панель администрирования корпоративного мессенджера MAX.\n" +
-                                "2. Перейдите в раздел «Боты и интеграции» (или Ключи API).\n" +
-                                "3. Нажмите «Создать бота» и введите название бота.\n" +
-                                "4. Скопируйте полученный API Токен (Secret Key / Token) и вставьте в поле выше.",
+                        text = "1. На платформе MAX для партнёров откройте раздел «Чат-боты».\n" +
+                                "2. После проверки бота выберите его и откройте «Настройки».\n" +
+                                "3. Скопируйте токен доступа, вставьте его в поле бота и сохраните настройки. " +
+                                "Храните токен в секрете.\n\n" +
+                                stringResource(R.string.token_storage_notice) + " " +
+                                "Для авторизации приложение отправляет токен в API MAX по HTTPS.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -413,9 +343,8 @@ fun MaxSettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        saveAllSettings()
                         showUnsavedDialog = false
-                        onBack()
+                        saveAllSettings(exitAfterSave = true)
                     }
                 ) {
                     Text("Сохранить и выйти")
@@ -434,6 +363,13 @@ fun MaxSettingsScreen(
         )
     }
 
+    if (showOtherPhonesWarning) {
+        OtherPhonesBotWarning {
+            showOtherPhonesWarning = false
+            if (leaveAfterWarning) onBack()
+        }
+    }
+
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
@@ -443,15 +379,12 @@ fun MaxSettingsScreen(
                 TextButton(
                     onClick = {
                         preferencesManager.setMaxBotToken("")
+                        preferencesManager.clearMaxChatBindings()
                         preferencesManager.setMaxOrdersChatId("")
                         preferencesManager.setMaxSupplyChatId("")
                         preferencesManager.setMaxOrdersThreadId(0)
                         preferencesManager.setMaxSupplyThreadId(0)
                         maxBotToken = ""
-                        maxOrdersChatId = ""
-                        maxSupplyChatId = ""
-                        maxOrdersThreadId = ""
-                        maxSupplyThreadId = ""
                         checkInterval = "15"
                         isModified = false
                         showResetDialog = false

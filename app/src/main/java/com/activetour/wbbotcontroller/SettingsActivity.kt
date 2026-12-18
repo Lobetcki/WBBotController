@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.activetour.wbbotcontroller.ui.TelegramBindingDialog
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import com.activetour.wbbotcontroller.ui.theme.WBBotControllerTheme
 
 class SettingsActivity : ComponentActivity() {
@@ -42,6 +44,7 @@ class SettingsActivity : ComponentActivity() {
 
         setContent {
             WBBotControllerTheme {
+                TelegramBindingDialog(this@SettingsActivity.lifecycle)
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -65,7 +68,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("⚙️ Настройки WBBotController") },
+                title = { Text("⚙️ Настройки ${stringResource(R.string.app_name)}") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
@@ -103,7 +106,7 @@ fun SettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Text(
-                    text = "📦 Настройки Wildberries",
+                    text = "Настройки Wildberries",
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -122,7 +125,7 @@ fun SettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
             ) {
                 Text(
-                    text = "🤖 Настройки Telegram Бот",
+                    text = "Настройки Telegram",
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -130,30 +133,30 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // === 3. КНОПКА НАСТРОЕК MAX БОТА ===
-            Button(
-                onClick = {
-                    val intent = Intent(context, MaxSettingsActivity::class.java)
-                    context.startActivity(intent)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
-            ) {
-                Text(
-                    text = "💬 Настройки MAX Бот",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
+//            Button(
+//                onClick = {
+//                    val intent = Intent(context, MaxSettingsActivity::class.java)
+//                    context.startActivity(intent)
+//                },
+//                modifier = Modifier
+//                    .fillMaxWidth()
+//                    .height(60.dp),
+//                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+//            ) {
+//                Text(
+//                    text = "💬 Настройки MAX Бот",
+//                    style = MaterialTheme.typography.titleMedium
+//                )
+//            }
+//
+//            Spacer(modifier = Modifier.height(32.dp))
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Text(
-                    text = "💡 Нажмите на соответствующий раздел выше для перехода к его настройкам.",
+                    text = "Сохраните оба ключа и нажмите «Включить бот» на главном экране.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(16.dp)
                 )

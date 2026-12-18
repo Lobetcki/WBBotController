@@ -12,8 +12,15 @@ data class WBOrder(
     val price: Long = 0,
     val quantity: Int = 1,
     val colorCode: String? = null,
-    val supplyId: String? = null
+    val supplyId: String? = null,
+    val warehouseId: Long? = null,
+    val cargoType: Int? = null,
+    val crossBorderType: Int? = null,
+    val options: WBOrderOptions? = null
 )
+
+@Serializable
+data class WBOrderOptions(val isB2B: Boolean? = null)
 
 @Serializable
 data class WBOrderResponse(
