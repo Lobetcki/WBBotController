@@ -21,7 +21,7 @@ internal object TelegramChatNotices {
     ) {
         val token = prefs.getBotToken()
         if (token.isBlank()) return
-        val name = prefs.getChatTitle(false, chatId) ?: chatId
+        val name = prefs.getChatTitle(chatId) ?: chatId
         scope.launch {
             if (prefs.getBotToken() != token) return@launch
             val client = OkHttpTelegramClient(token)
@@ -45,7 +45,7 @@ internal object TelegramChatNotices {
 }
 
 internal fun reportTelegramChatUnavailable(prefs: PreferencesManager, chatId: String, title: String? = null) {
-    val name = title ?: prefs.getChatTitle(false, chatId) ?: chatId
+    val name = title ?: prefs.getChatTitle(chatId) ?: chatId
     if (prefs.markTelegramChatUnavailable(chatId, title)) {
         SystemJournal.recordVisible(
             "Чат Telegram «$name» (ID $chatId) недоступен. Бот больше не может отправлять туда сообщения."

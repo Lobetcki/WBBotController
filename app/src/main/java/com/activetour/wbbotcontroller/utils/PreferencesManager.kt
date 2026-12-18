@@ -2,9 +2,52 @@ package com.activetour.wbbotcontroller.utils
 
 import android.content.Context
 import android.content.SharedPreferences
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 class PreferencesManager(context: Context) {
     companion object {
+        /** Официальный хост API маркетплейса Wildberries. */
+        internal const val WB_API_HOST = "marketplace-api.wildberries.ru"
+
+        /** Список сборочных заданий для листа подбора. */
+        internal val wbOrdersUrl = "https://$WB_API_HOST/api/v3/orders".toHttpUrl()
+
+        /** Новые сборочные задания FBS. */
+        internal val wbNewOrdersUrl = wbOrdersUrl.newBuilder().addPathSegment("new").build()
+
+        /** Стикеры отдельных заказов FBS. */
+        internal val wbOrderStickersUrl = wbOrdersUrl.newBuilder().addPathSegment("stickers").build()
+
+        /** Получение списка и создание поставок FBS. */
+        internal val wbSuppliesUrl = "https://$WB_API_HOST/api/v3/supplies".toHttpUrl()
+
+        /** Базовый путь операций с заказами внутри поставки. */
+        private val wbMarketplaceSuppliesUrl = "https://$WB_API_HOST/api/marketplace/v3/supplies".toHttpUrl()
+
+        /** Добавление сборочных заданий в поставку. */
+        internal fun wbSupplyOrdersUrl(supplyId: String): HttpUrl =
+            supplyEndpoint(wbMarketplaceSuppliesUrl, supplyId, "orders")
+
+        /** Получение идентификаторов заказов в поставке. */
+        internal fun wbSupplyOrderIdsUrl(supplyId: String): HttpUrl =
+            supplyEndpoint(wbMarketplaceSuppliesUrl, supplyId, "order-ids")
+
+        /** Получение списка и добавление грузомест поставки. */
+        internal fun wbSupplyBoxesUrl(supplyId: String): HttpUrl =
+            supplyEndpoint(wbSuppliesUrl, supplyId, "trbx")
+
+        /** Получение QR-стикеров коробок поставки. */
+        internal fun wbSupplyBoxStickersUrl(supplyId: String): HttpUrl =
+            wbSupplyBoxesUrl(supplyId).newBuilder().addPathSegment("stickers").build()
+
+        /** Передача готовой поставки в доставку. */
+        internal fun wbDeliverSupplyUrl(supplyId: String): HttpUrl =
+            supplyEndpoint(wbSuppliesUrl, supplyId, "deliver")
+
+        private fun supplyEndpoint(base: HttpUrl, supplyId: String, operation: String): HttpUrl =
+            base.newBuilder().addPathSegment(supplyId).addPathSegment(operation).build()
+
         /** Официальная инструкция Wildberries по выпуску и обновлению токена WB API. */
         const val WB_TOKEN_GUIDE_URL = "https://seller.wildberries.ru/instructions/ru/ru/material/how-to-create-update-or-delete-a-wb-api-token"
 
@@ -38,7 +81,7 @@ class PreferencesManager(context: Context) {
         TokenStorage.write(editor, "bot_token", saved)
         if (saved.substringBefore(':') != previous.substringBefore(':')) {
             prefs.all.keys.filter {
-                it.startsWith(requestPrefix(false)) || it.startsWith("deferred_${requestPrefix(false)}")
+                it.startsWith(requestPrefix) || it.startsWith("deferred_$requestPrefix")
             }.forEach { editor.remove(it) }
         }
         editor.apply()
@@ -297,8 +340,8 @@ class PreferencesManager(context: Context) {
     /** Удаляет привязки чата Telegram, темы и данные об отключённых рассылках. */
     fun removeChatId(chatId: String) {
         prefs.edit()
-            .remove(pausedRolePrefix(false, false) + chatId)
-            .remove(pausedRolePrefix(false, true) + chatId)
+            .remove(pausedRolePrefix(false) + chatId)
+            .remove(pausedRolePrefix(true) + chatId)
             .putStringSet("all_chat_ids", getAllChatIds() - chatId)
             .putStringSet("orders_chat_ids", getOrdersChatIds() - chatId)
             .putStringSet("supply_chat_ids", getSupplyChatIds() - chatId)
@@ -314,14 +357,9 @@ class PreferencesManager(context: Context) {
         prefs.edit().putBoolean("telegram_topics_$chatId", supported).apply()
     }
 
-    /** Отмечает поддержку тем в чате MAX, когда известен ненулевой ID темы. */
-    fun markMaxTopicSupport(chatId: String, threadId: Int) {
-        if (threadId > 0) prefs.edit().putBoolean("max_topics_$chatId", true).apply()
-    }
-
     /** Возвращает сохранённый признак поддержки тем или определяет его по ID тем. */
-    fun supportsChatTopics(isMax: Boolean, chatId: String, ordersTopic: Int?, supplyTopic: Int?): Boolean {
-        val key = if (isMax) "max_topics_$chatId" else "telegram_topics_$chatId"
+    fun supportsChatTopics(chatId: String, ordersTopic: Int?, supplyTopic: Int?): Boolean {
+        val key = "telegram_topics_$chatId"
         return prefs.getBoolean(key, (ordersTopic ?: 0) > 0 || (supplyTopic ?: 0) > 0)
     }
 
@@ -336,24 +374,23 @@ class PreferencesManager(context: Context) {
         val fromMembership: Boolean = false
     )
 
-    /** Возвращает префикс ключей заявок для выбранного мессенджера. */
-    private fun requestPrefix(isMax: Boolean) = if (isMax) "max_binding_request_" else "telegram_binding_request_"
+    private val requestPrefix = "telegram_binding_request_"
 
-    /** Формирует ключ заявки по мессенджеру, чату, теме и виду рассылки. */
-    private fun requestKey(isMax: Boolean, request: ChatBindingRequest) =
-        "${requestPrefix(isMax)}${request.chatId}_${request.topic}_${request.supplyOnly}"
+    /** Формирует ключ заявки по чату, теме и виду рассылки. */
+    private fun requestKey(request: ChatBindingRequest) =
+        "$requestPrefix${request.chatId}_${request.topic}_${request.supplyOnly}"
 
     /** Сохраняет новую заявку на подключение чата или перенос документов. */
-    fun requestChatBinding(isMax: Boolean, request: ChatBindingRequest): Boolean {
-        if (!isMax && isTelegramChatBlocked(request.chatId)) return false
-        val key = requestKey(isMax, request)
+    fun requestChatBinding(request: ChatBindingRequest): Boolean {
+        if (isTelegramChatBlocked(request.chatId)) return false
+        val key = requestKey(request)
         val gson = com.google.gson.Gson()
-        val pending = getChatBindingRequests(isMax)
+        val pending = getChatBindingRequests()
         if (request.fromMembership && pending.any { it.chatId == request.chatId && !it.supplyOnly }) return false
-        val provisional = if (!isMax && !request.supplyOnly && !request.fromMembership) {
+        val provisional = if (!request.supplyOnly && !request.fromMembership) {
             pending.firstOrNull { it.chatId == request.chatId && it.fromMembership }
         } else null
-        val provisionalKey = provisional?.let { requestKey(isMax, it) }
+        val provisionalKey = provisional?.let { requestKey(it) }
         if (prefs.contains(key) && key != provisionalKey) return false
         val receivedAt = provisional?.receivedAt ?: maxOf(
             System.currentTimeMillis(), (pending.maxOfOrNull { it.receivedAt } ?: 0L) + 1
@@ -368,11 +405,11 @@ class PreferencesManager(context: Context) {
     }
 
     /** Возвращает ожидающие заявки и при необходимости исключает отложенные. */
-    fun getChatBindingRequests(isMax: Boolean, includeDeferred: Boolean = true): List<ChatBindingRequest> {
+    fun getChatBindingRequests(includeDeferred: Boolean = true): List<ChatBindingRequest> {
         val gson = com.google.gson.Gson()
         val entries = prefs.all
         return entries.filterKeys { key ->
-            key.startsWith(requestPrefix(isMax)) && (includeDeferred || entries["deferred_$key"] != true)
+            key.startsWith(requestPrefix) && (includeDeferred || entries["deferred_$key"] != true)
         }.values.mapNotNull { value ->
             (value as? String)?.let { gson.fromJson(it, ChatBindingRequest::class.java) }
         }.sortedWith(compareBy({ it.receivedAt }, { it.chatId }, { it.topic }, { it.supplyOnly }))
@@ -380,41 +417,35 @@ class PreferencesManager(context: Context) {
 
     /** Откладывает заявку Telegram, сохраняя её в списке ожидающих. */
     fun deferTelegramBindingRequest(request: ChatBindingRequest) {
-        val key = requestKey(false, request)
+        val key = requestKey(request)
         if (prefs.contains(key)) prefs.edit().putBoolean("deferred_$key", true).apply()
     }
 
     /** Удаляет заявку и отметку о том, что её отложили. */
-    fun dismissChatBindingRequest(isMax: Boolean, request: ChatBindingRequest) {
-        val key = requestKey(isMax, request)
+    fun dismissChatBindingRequest(request: ChatBindingRequest) {
+        val key = requestKey(request)
         prefs.edit().remove(key).remove("deferred_$key").apply()
     }
 
     /** Применяет настройки подтверждённой заявки и удаляет её из очереди. */
-    fun approveChatBindingRequest(isMax: Boolean, request: ChatBindingRequest): Boolean {
-        if (!prefs.contains(requestKey(isMax, request))) return false
+    fun approveChatBindingRequest(request: ChatBindingRequest): Boolean {
+        if (!prefs.contains(requestKey(request))) return false
         val (chatId, topic, supplyOnly) = request
-        if (!isMax && isTelegramChatBlocked(chatId)) return false
-        if (supplyOnly && !hasOrderChat(isMax, chatId) && !hasSupplyChat(isMax, chatId)) return false
-        if (isMax) {
-            if (!supplyOnly) registerMaxOrdersChat(chatId, topic)
-            registerMaxSupplyChat(chatId, topic)
-            markMaxTopicSupport(chatId, topic)
-        } else {
-            if (supplyOnly) setSupplyThreadId(chatId, topic)
-            else if (!registerTelegramChat(chatId, topic)) return false
-            setTelegramTopicSupport(chatId, request.supportsTopics)
-        }
+        if (isTelegramChatBlocked(chatId)) return false
+        if (supplyOnly && !hasOrderChat(chatId) && !hasSupplyChat(chatId)) return false
+        if (supplyOnly) setSupplyThreadId(chatId, topic)
+        else if (!registerTelegramChat(chatId, topic)) return false
+        setTelegramTopicSupport(chatId, request.supportsTopics)
         request.title?.takeIf { it.isNotBlank() }?.let {
-            prefs.edit().putString("chat_title_${isMax}_$chatId", it).apply()
+            prefs.edit().putString("chat_title_false_$chatId", it).apply()
         }
-        dismissChatBindingRequest(isMax, request)
+        dismissChatBindingRequest(request)
         return true
     }
 
-    /** Возвращает сохранённое название чата выбранного мессенджера. */
-    fun getChatTitle(isMax: Boolean, chatId: String): String? =
-        prefs.getString("chat_title_${isMax}_$chatId", null)
+    /** Возвращает сохранённое название чата Telegram. */
+    fun getChatTitle(chatId: String): String? =
+        prefs.getString("chat_title_false_$chatId", null)
 
     /** Возвращает сохранённое имя бота Telegram для текущего токена. */
     fun getTelegramBotName(): String? = prefs.getString("telegram_bot_name_${getBotId()}", null)
@@ -466,11 +497,11 @@ class PreferencesManager(context: Context) {
 
     /** Возвращает темы, в которых ожидают решение или получают рассылку. */
     fun getTelegramChatNoticeTopics(chatId: String): Set<Int> = buildSet {
-        if (hasOrderChat(false, chatId)) add(getOrdersThreadId(chatId))
-        if (hasSupplyChat(false, chatId)) add(getSupplyThreadId(chatId))
-        getPausedChatRoles(false, false)[chatId]?.let { add(it) }
-        getPausedChatRoles(false, true)[chatId]?.let { add(it) }
-        getChatBindingRequests(false).filter { it.chatId == chatId }.forEach { add(it.topic) }
+        if (hasOrderChat(chatId)) add(getOrdersThreadId(chatId))
+        if (hasSupplyChat(chatId)) add(getSupplyThreadId(chatId))
+        getPausedChatRoles(false)[chatId]?.let { add(it) }
+        getPausedChatRoles(true)[chatId]?.let { add(it) }
+        getChatBindingRequests().filter { it.chatId == chatId }.forEach { add(it.topic) }
         if (isEmpty()) add(0)
     }
 
@@ -501,8 +532,8 @@ class PreferencesManager(context: Context) {
     fun forgetTelegramChat(chatId: String) {
         prefs.edit().remove(telegramDirectoryPrefix() + chatId).apply()
         removeChatId(chatId)
-        getChatBindingRequests(false).filter { it.chatId == chatId }
-            .forEach { dismissChatBindingRequest(false, it) }
+        getChatBindingRequests().filter { it.chatId == chatId }
+            .forEach { dismissChatBindingRequest(it) }
     }
 
     /** Возвращает ID локально заблокированных чатов Telegram. */
@@ -525,47 +556,43 @@ class PreferencesManager(context: Context) {
 
     /** Проверяет, есть ли чат в списке привязанных, включая приостановленные рассылки. */
     fun isTelegramChatBound(chatId: String): Boolean =
-        hasOrderChat(false, chatId) || hasSupplyChat(false, chatId) ||
-            prefs.contains(pausedRolePrefix(false, false) + chatId) ||
-            prefs.contains(pausedRolePrefix(false, true) + chatId)
+        hasOrderChat(chatId) || hasSupplyChat(chatId) ||
+            prefs.contains(pausedRolePrefix(false) + chatId) ||
+            prefs.contains(pausedRolePrefix(true) + chatId)
 
     /** Проверяет, включена ли рассылка заказов для чата. */
-    fun hasOrderChat(isMax: Boolean, chatId: String): Boolean =
-        if (isMax) chatId in getMaxOrdersChats() else chatId in getOrdersChatIds()
+    fun hasOrderChat(chatId: String): Boolean =
+        chatId in getOrdersChatIds()
 
     /** Проверяет, включена ли рассылка документов поставок для чата. */
-    fun hasSupplyChat(isMax: Boolean, chatId: String): Boolean =
-        if (isMax) chatId in getMaxSupplyChats() else chatId in getSupplyChatIds()
+    fun hasSupplyChat(chatId: String): Boolean =
+        chatId in getSupplyChatIds()
 
     /** Проверяет, привязана ли рассылка заказов к указанным чату и теме. */
-    fun isOrderTopic(isMax: Boolean, chatId: String, topic: Int): Boolean =
-        if (isMax) getMaxOrdersChats()[chatId] == topic
-        else hasOrderChat(false, chatId) && getOrdersThreadId(chatId) == topic
+    fun isOrderTopic(chatId: String, topic: Int): Boolean =
+        hasOrderChat(chatId) && getOrdersThreadId(chatId) == topic
 
     /** Проверяет, привязана ли рассылка документов к указанным чату и теме. */
-    fun isSupplyTopic(isMax: Boolean, chatId: String, topic: Int): Boolean =
-        if (isMax) getMaxSupplyChats()[chatId] == topic
-        else hasSupplyChat(false, chatId) && getSupplyThreadId(chatId) == topic
+    fun isSupplyTopic(chatId: String, topic: Int): Boolean =
+        hasSupplyChat(chatId) && getSupplyThreadId(chatId) == topic
 
-    /** Формирует префикс отключённых рассылок по мессенджеру и виду данных. */
-    private fun pausedRolePrefix(isMax: Boolean, supply: Boolean) = "paused_chat_role_${isMax}_${supply}_"
+    /** Формирует префикс отключённых рассылок по виду данных. Ключ совместим с прежними версиями. */
+    private fun pausedRolePrefix(supply: Boolean) = "paused_chat_role_false_${supply}_"
 
     /** Возвращает ID чатов и сохранённые темы отключённой рассылки. */
-    fun getPausedChatRoles(isMax: Boolean, supply: Boolean): Map<String, Int> {
-        val prefix = pausedRolePrefix(isMax, supply)
+    fun getPausedChatRoles(supply: Boolean): Map<String, Int> {
+        val prefix = pausedRolePrefix(supply)
         return prefs.all.mapNotNull { (key, value) ->
             if (key.startsWith(prefix) && value is Int) key.removePrefix(prefix) to value else null
         }.toMap()
     }
 
     /** Включает рассылку в сохранённой теме или в основном чате. */
-    fun enableChatRole(isMax: Boolean, chatId: String, supply: Boolean) {
-        if (!isMax && isTelegramChatBlocked(chatId)) return
-        val key = pausedRolePrefix(isMax, supply) + chatId
+    fun enableChatRole(chatId: String, supply: Boolean) {
+        if (isTelegramChatBlocked(chatId)) return
+        val key = pausedRolePrefix(supply) + chatId
         val topic = prefs.getInt(key, 0)
         when {
-            isMax && supply -> registerMaxSupplyChat(chatId, topic)
-            isMax -> registerMaxOrdersChat(chatId, topic)
             supply -> setSupplyThreadId(chatId, topic)
             else -> setOrdersThreadId(chatId, topic)
         }
@@ -573,32 +600,17 @@ class PreferencesManager(context: Context) {
     }
 
     /** Отключает указанную рассылку и запоминает её тему для повторного включения. */
-    fun removeChatRole(isMax: Boolean, chatId: String, supply: Boolean) {
+    fun removeChatRole(chatId: String, supply: Boolean) {
         val topic = when {
-            isMax && supply -> getMaxSupplyChats()[chatId]
-            isMax -> getMaxOrdersChats()[chatId]
-            supply && hasSupplyChat(false, chatId) -> getSupplyThreadId(chatId)
-            !supply && hasOrderChat(false, chatId) -> getOrdersThreadId(chatId)
+            supply && hasSupplyChat(chatId) -> getSupplyThreadId(chatId)
+            !supply && hasOrderChat(chatId) -> getOrdersThreadId(chatId)
             else -> null
         } ?: return
-        val pausedKey = pausedRolePrefix(isMax, supply) + chatId
-        if (isMax) {
-            val key = if (supply) "max_supply_chats" else "max_orders_chats"
-            val legacyId = if (supply) getMaxSupplyChatId() else getMaxOrdersChatId()
-            val retained = getRegisteredMaxChats(key) - chatId
-            val editor = prefs.edit().putInt(pausedKey, topic)
-                .putStringSet(key, retained.map { (id, thread) -> "$id:$thread" }.toSet())
-            if (legacyId.trim() == chatId) {
-                val role = if (supply) "supply" else "orders"
-                editor.remove("max_${role}_chat_id").remove("max_${role}_thread_id")
-            }
-            editor.apply()
-        } else {
-            val role = if (supply) "supply" else "orders"
-            val retained = (if (supply) getSupplyChatIds() else getOrdersChatIds()) - chatId
-            prefs.edit().putInt(pausedKey, topic).putStringSet("${role}_chat_ids", retained)
-                .remove("${role}_thread_id_$chatId").apply()
-        }
+        val pausedKey = pausedRolePrefix(supply) + chatId
+        val role = if (supply) "supply" else "orders"
+        val retained = (if (supply) getSupplyChatIds() else getOrdersChatIds()) - chatId
+        prefs.edit().putInt(pausedKey, topic).putStringSet("${role}_chat_ids", retained)
+            .remove("${role}_thread_id_$chatId").apply()
     }
 
     /** Подписывает на изменения локальных настроек и возвращает функцию отписки. */
@@ -625,13 +637,11 @@ class PreferencesManager(context: Context) {
         val routeKeys = setOf(
             "all_chat_ids", "orders_chat_ids", "supply_chat_ids", "message_thread_id",
             "message_thread_chat_id", "orders_thread_id", "supply_thread_id",
-            "max_orders_chats", "max_supply_chats", "max_orders_chat_id", "max_supply_chat_id",
-            "max_orders_thread_id", "max_supply_thread_id", "supply_number_index"
+            "supply_number_index"
         )
         val routePrefixes = listOf(
             "orders_thread_id_", "supply_thread_id_", "message_thread_id_", "paused_chat_role_",
-            requestPrefix(false), requestPrefix(true), "deferred_${requestPrefix(false)}",
-            "deferred_${requestPrefix(true)}", "supply_num_", "prepared_supply_"
+            requestPrefix, "deferred_$requestPrefix", "supply_num_", "prepared_supply_"
         )
         val routes = prefs.all.keys.filter { key ->
             key in routeKeys || routePrefixes.any(key::startsWith)
@@ -643,89 +653,6 @@ class PreferencesManager(context: Context) {
         editor.apply()
         return !sameSeller && routes.isNotEmpty()
     }
-
-    // ==================== Адреса WB API ====================
-
-    /** Возвращает адрес GET для получения новых сборочных заданий FBS. */
-    fun getWbOrdersUrl(): String = prefs.getString(
-        "wb_orders_url",
-        "https://marketplace-api.wildberries.ru/api/v3/orders/new"
-    ) ?: "https://marketplace-api.wildberries.ru/api/v3/orders/new"
-
-    /** Сохраняет адрес получения новых сборочных заданий FBS. */
-    fun setWbOrdersUrl(url: String) = prefs.edit().putString("wb_orders_url", url).apply()
-
-    /** Возвращает общий адрес поставок FBS для GET списка и POST создания. От него строится PATCH /{supplyId}/deliver для передачи в доставку. */
-    fun getWbSuppliesUrl(): String = prefs.getString(
-        "wb_supplies_url",
-        "https://marketplace-api.wildberries.ru/api/v3/supplies"
-    ) ?: "https://marketplace-api.wildberries.ru/api/v3/supplies"
-
-    /** Сохраняет общий адрес списка, создания и передачи поставок в доставку. */
-    fun setWbSuppliesUrl(url: String) = prefs.edit().putString("wb_supplies_url", url).apply()
-
-    /** Возвращает адрес PATCH для добавления сборочных заданий в поставку {supplyId}. */
-    fun getWbAddOrdersUrl(): String = prefs.getString(
-        "wb_add_orders_url",
-        "https://marketplace-api.wildberries.ru/api/marketplace/v3/supplies/{supplyId}/orders"
-    ) ?: "https://marketplace-api.wildberries.ru/api/marketplace/v3/supplies/{supplyId}/orders"
-
-    /** Сохраняет шаблон адреса добавления заказов в поставку. */
-    fun setWbAddOrdersUrl(url: String) = prefs.edit().putString("wb_add_orders_url", url).apply()
-
-    /** Возвращает адрес GET для получения ID сборочных заданий в поставке {supplyId}. */
-    fun getWbIdOrdersInSupplyUrl(): String = prefs.getString(
-        "wb_id_orders_in_supply_url",
-        "https://marketplace-api.wildberries.ru/api/marketplace/v3/supplies/{supplyId}/order-ids"
-    ) ?: "https://marketplace-api.wildberries.ru/api/marketplace/v3/supplies/{supplyId}/order-ids"
-
-    /** Сохраняет шаблон адреса получения ID заказов в поставке. */
-    fun setWbIdOrdersInSupplyUrl(url: String) = prefs.edit().putString("wb_id_orders_in_supply_url", url).apply()
-
-    /** Возвращает адрес POST для получения стикеров отдельных заказов FBS. */
-    fun getWbStickersUrl(): String = prefs.getString(
-        "wb_stickers_url",
-        "https://marketplace-api.wildberries.ru/api/v3/orders/stickers"
-    ) ?: "https://marketplace-api.wildberries.ru/api/v3/orders/stickers"
-
-    /** Сохраняет адрес получения стикеров заказов. */
-    fun setWbStickersUrl(url: String) = prefs.edit().putString("wb_stickers_url", url).apply()
-
-    /** Возвращает адрес GET для получения зарегистрированных грузомест поставки {supplyId}. */
-    fun getWBListBoxIDsUrl(): String = prefs.getString(
-        "wb_list_ids_box_url",
-        "https://marketplace-api.wildberries.ru/api/v3/supplies/{supplyId}/trbx"
-    ) ?: "https://marketplace-api.wildberries.ru/api/v3/supplies/{supplyId}/trbx"
-
-    /** Сохраняет шаблон адреса списка грузомест поставки. */
-    fun setWBListBoxIDsUrl(url: String) = prefs.edit().putString("wb_list_ids_box_url", url).apply()
-
-    /** Возвращает адрес POST для получения QR-стикеров зарегистрированных грузомест поставки {supplyId}. */
-    fun getWBQRCodeSuppliesUrl(): String = prefs.getString(
-        "wb_qr_codes_url",
-        "https://marketplace-api.wildberries.ru/api/v3/supplies/{supplyId}/trbx/stickers"
-    ) ?: "https://marketplace-api.wildberries.ru/api/v3/supplies/{supplyId}/trbx/stickers"
-
-    /** Сохраняет шаблон адреса получения QR-стикеров грузомест. */
-    fun setWBQRCodeSuppliesUrl(url: String) = prefs.edit().putString("wb_qr_codes_url", url).apply()
-
-    /** Возвращает адрес POST для добавления грузомест в поставку {supplyId}. */
-    fun getWbAddNumberCargoSpacesUrl(): String = prefs.getString(
-        "wb_add_number_cargo_spaces_url",
-        "https://marketplace-api.wildberries.ru/api/v3/supplies/{supplyId}/trbx"
-    ) ?: "https://marketplace-api.wildberries.ru/api/v3/supplies/{supplyId}/trbx"
-
-    /** Сохраняет шаблон адреса добавления грузомест. */
-    fun setWbAddNumberCargoSpacesUrl(url: String) = prefs.edit().putString("wb_add_number_cargo_spaces_url", url).apply()
-
-    /** Возвращает адрес GET списка сборочных заданий, из которого загружаются данные для листа подбора. */
-    fun getWBOrdersDetailsUrl(): String = prefs.getString(
-        "wb_orders_details_url",
-        "https://marketplace-api.wildberries.ru/api/v3/orders"
-    ) ?: "https://marketplace-api.wildberries.ru/api/v3/orders"
-
-    /** Сохраняет адрес получения данных о заказах для листа подбора. */
-    fun setOrdersDetailsUrl(url: String) = prefs.edit().putString("wb_orders_details_url", url).apply()
 
     // ==================== Настройки приложения ====================
 
@@ -810,108 +737,6 @@ class PreferencesManager(context: Context) {
     /** Сохраняет настройку автоматического создания поставки. */
     fun setAutoCreateSupply(enabled: Boolean) = prefs.edit().putBoolean("auto_create_supply", enabled).apply()
 
-    // ==================== Настройки MAX ====================
-
-    /** Возвращает сохранённый токен бота MAX. */
-    fun getMaxBotToken(): String = TokenStorage.read(prefs, "max_bot_token")
-    /** Сохраняет токен бота MAX. */
-    fun setMaxBotToken(token: String) {
-        val editor = prefs.edit()
-        TokenStorage.write(editor, "max_bot_token", token.trim())
-        editor.apply()
-    }
-
-    /** Возвращает ID чата заказов из старых одиночных настроек MAX. */
-    fun getMaxOrdersChatId(): String = prefs.getString("max_orders_chat_id", "") ?: ""
-    /** Сохраняет ID чата заказов в одиночных настройках MAX. */
-    fun setMaxOrdersChatId(chatId: String) = prefs.edit().putString("max_orders_chat_id", chatId).apply()
-
-    /** Возвращает ID чата поставок из старых одиночных настроек MAX. */
-    fun getMaxSupplyChatId(): String = prefs.getString("max_supply_chat_id", "") ?: ""
-    /** Сохраняет ID чата поставок в одиночных настройках MAX. */
-    fun setMaxSupplyChatId(chatId: String) = prefs.edit().putString("max_supply_chat_id", chatId).apply()
-
-    /** Возвращает ID темы заказов из одиночных настроек MAX. */
-    fun getMaxOrdersThreadId(): Int = prefs.getInt("max_orders_thread_id", 0)
-    /** Сохраняет ID темы заказов в одиночных настройках MAX. */
-    fun setMaxOrdersThreadId(threadId: Int) = prefs.edit().putInt("max_orders_thread_id", threadId).apply()
-
-    /** Возвращает ID темы поставок из одиночных настроек MAX. */
-    fun getMaxSupplyThreadId(): Int = prefs.getInt("max_supply_thread_id", 0)
-    /** Сохраняет ID темы поставок в одиночных настройках MAX. */
-    fun setMaxSupplyThreadId(threadId: Int) = prefs.edit().putInt("max_supply_thread_id", threadId).apply()
-
-    /** Возвращает привязки чатов и тем для рассылки заказов в MAX. */
-    fun getMaxOrdersChats(): Map<String, Int> =
-        getMaxChats("max_orders_chats", getMaxOrdersChatId(), getMaxOrdersThreadId())
-
-    /** Возвращает привязки чатов и тем для рассылки документов в MAX. */
-    fun getMaxSupplyChats(): Map<String, Int> =
-        getMaxChats("max_supply_chats", getMaxSupplyChatId(), getMaxSupplyThreadId())
-
-    /** Включает рассылку заказов в указанном чате и теме MAX. */
-    fun registerMaxOrdersChat(chatId: String, threadId: Int) =
-        registerMaxChat("max_orders_chats", chatId, threadId)
-
-    /** Включает рассылку документов в указанном чате и теме MAX. */
-    fun registerMaxSupplyChat(chatId: String, threadId: Int) =
-        registerMaxChat("max_supply_chats", chatId, threadId)
-
-    /** Удаляет привязки чата MAX, включая одиночные настройки и отключённые рассылки. */
-    fun removeMaxChat(chatId: String) {
-        val editor = prefs.edit().remove("max_topics_$chatId")
-            .remove(pausedRolePrefix(true, false) + chatId)
-            .remove(pausedRolePrefix(true, true) + chatId)
-        for (key in listOf("max_orders_chats", "max_supply_chats")) {
-            val retained = getRegisteredMaxChats(key) - chatId
-            editor.putStringSet(key, retained.map { (id, topic) -> "$id:$topic" }.toSet())
-        }
-        if (getMaxOrdersChatId().trim() == chatId) {
-            editor.remove("max_orders_chat_id").remove("max_orders_thread_id")
-        }
-        if (getMaxSupplyChatId().trim() == chatId) {
-            editor.remove("max_supply_chat_id").remove("max_supply_thread_id")
-        }
-        editor.apply()
-    }
-
-    /** Очищает списки зарегистрированных чатов MAX для заказов и поставок. */
-    fun clearMaxChatBindings() {
-        prefs.edit().remove("max_orders_chats").remove("max_supply_chats").apply()
-    }
-
-    /** Объединяет одиночную настройку MAX со списком, отдавая приоритет списку. */
-    private fun getMaxChats(key: String, manualChatId: String, manualThreadId: Int): Map<String, Int> =
-        buildMap {
-            if (manualChatId.isNotBlank()) put(manualChatId.trim(), manualThreadId)
-            putAll(getRegisteredMaxChats(key))
-        }
-
-    /** Разбирает сохранённые пары ID чата и темы MAX. */
-    private fun getRegisteredMaxChats(key: String): Map<String, Int> =
-        prefs.getStringSet(key, emptySet()).orEmpty().mapNotNull { entry ->
-            val chatId = entry.substringBeforeLast(':')
-            val threadId = entry.substringAfterLast(':').toIntOrNull()
-            if (chatId.isBlank() || threadId == null) null else chatId to threadId
-        }.toMap()
-
-    /** Сохраняет тему чата MAX в списке указанного вида рассылки. */
-    private fun registerMaxChat(key: String, chatId: String, threadId: Int) {
-        if (chatId.isBlank()) return
-        val chats = getRegisteredMaxChats(key) + (chatId to threadId)
-        prefs.edit().putStringSet(key, chats.map { (id, topic) -> "$id:$topic" }.toSet()).apply()
-    }
-
-    /** Возвращает сохранённый признак включения бота MAX. */
-    fun isMaxBotEnabled(): Boolean = prefs.getBoolean("max_bot_enabled", false)
-    /** Сохраняет признак включения бота MAX. */
-    fun setMaxBotEnabled(enabled: Boolean) = prefs.edit().putBoolean( "max_bot_enabled", enabled).apply()
-
-    /** Возвращает интервал проверки заказов для MAX в минутах. */
-    fun getMaxCheckIntervalMinutes(): Int = prefs.getInt("max_check_interval_minutes", 15)
-    /** Сохраняет интервал проверки заказов для MAX в минутах. */
-    fun setMaxCheckIntervalMinutes(minutes: Int) = prefs.edit().putInt("max_check_interval_minutes", minutes).apply()
-
     /** Проверяет, было ли установлено обновление, о котором бот ещё не сообщил. */
     fun hasPendingAppUpdate(firstInstallTime: Long, lastUpdateTime: Long): Boolean =
         lastUpdateTime > firstInstallTime && prefs.getLong("last_announced_app_update", 0L) < lastUpdateTime
@@ -928,8 +753,6 @@ class PreferencesManager(context: Context) {
         val editor = prefs.edit().putStringSet("all_chat_ids", getAllChatIds() + orders + supplies)
         for (chatId in orders) editor.putInt("orders_thread_id_$chatId", getOrdersThreadId(chatId))
         for (chatId in supplies) editor.putInt("supply_thread_id_$chatId", getSupplyThreadId(chatId))
-        editor.putStringSet("max_orders_chats", getMaxOrdersChats().map { (id, topic) -> "$id:$topic" }.toSet())
-        editor.putStringSet("max_supply_chats", getMaxSupplyChats().map { (id, topic) -> "$id:$topic" }.toSet())
         editor.apply()
     }
 
@@ -959,19 +782,18 @@ class PreferencesManager(context: Context) {
         return getBotToken().isNotEmpty() && getWbApiToken().isNotEmpty()
     }
 
-    /** Удаляет пользовательские адреса WB API, чтобы снова использовать адреса по умолчанию. */
-    fun resetUrlsToDefaults() {
-        prefs.edit()
-            .remove("wb_orders_url")
-            .remove("wb_supplies_url")
-            .remove("wb_add_orders_url")
-            .remove("wb_id_orders_in_supply_url")
-            .remove("wb_stickers_url")
-            .remove("wb_list_ids_box_url")
-            .remove("wb_qr_codes_url")
-            .remove("wb_add_number_cargo_spaces_url")
-            .remove("wb_orders_details_url")
-            .apply()
+    /** Удаляет сохранённые настройки ранее удалённого мессенджера MAX. */
+    internal fun removeRetiredSettings() {
+        val obsolete = prefs.all.keys.filter { key ->
+            key == "encrypted_max_bot_token" ||
+                key.startsWith("max_") || key.startsWith("deferred_max_binding_request_") ||
+                key.startsWith("paused_chat_role_true_") || key.startsWith("chat_title_true_")
+        }
+        if (obsolete.isNotEmpty()) {
+            val editor = prefs.edit()
+            obsolete.forEach { editor.remove(it) }
+            editor.apply()
+        }
     }
 
     /** Очищает все настройки, сохранённые в хранилище приложения. */

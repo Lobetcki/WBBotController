@@ -263,13 +263,13 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      * Автоматическая проверка заказов (отправка во все чаты)
      */
     private fun isSupplyTopic(target: ReplyTarget) =
-        preferencesManager.isSupplyTopic(false, target.chatId, target.threadId)
+        preferencesManager.isSupplyTopic(target.chatId, target.threadId)
 
     private fun isApprovedTopic(target: ReplyTarget) =
-        isSupplyTopic(target) || preferencesManager.isOrderTopic(false, target.chatId, target.threadId)
+        isSupplyTopic(target) || preferencesManager.isOrderTopic(target.chatId, target.threadId)
 
     private suspend fun checkAndNotifyAboutOrders(target: ReplyTarget? = null, fromApp: Boolean = false) {
-        if (target != null && !preferencesManager.isOrderTopic(false, target.chatId, target.threadId)) return
+        if (target != null && !preferencesManager.isOrderTopic(target.chatId, target.threadId)) return
         if (!orderCheckMutex.tryLock()) return
         try {
             val orders = WbOrderChecker(applicationContext).getNewOrders().distinctBy { it.id }
@@ -335,7 +335,6 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         }
 
         val usedSupplies = mutableSetOf<String>()
-        val broadcast = ChatBroadcast(preferencesManager)
         var added = 0
         var allNotificationsSent = true
         for ((traits, group) in groups) {
@@ -391,15 +390,14 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     }
                     appendLine("В поставке заказов: ${supplyOrders[supplyId].orEmpty().size + assigned.size}")
                 }
-                val telegramSent = sendOrdersMessageToAllChats(message)
-                val maxSent = broadcast.sendMaxOrders(message)
-                supplyNotificationsSent = supplyNotificationsSent && telegramSent && maxSent
+                val sent = sendOrdersMessageToAllChats(message)
+                supplyNotificationsSent = supplyNotificationsSent && sent
             }
             allNotificationsSent = allNotificationsSent && supplyNotificationsSent
             added += assigned.size
             SystemJournal.publish(Notice.ORDERS_ADDED)
             SystemJournal.publish(when {
-                broadcast.telegramOrders.isEmpty() && broadcast.maxOrders.isEmpty() -> Notice.ORDER_CHAT_MISSING
+                preferencesManager.getOrdersChatIds().isEmpty() -> Notice.ORDER_CHAT_MISSING
                 supplyNotificationsSent -> Notice.ORDERS_SENT
                 else -> Notice.ORDERS_NOT_SENT
             })
@@ -427,7 +425,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
     }
 
     private fun enqueueTelegramBinding(request: PreferencesManager.ChatBindingRequest) {
-        if (!preferencesManager.requestChatBinding(false, request)) return
+        if (!preferencesManager.requestChatBinding(request)) return
         Log.i(TAG, "Запрос привязки Telegram. Чат ${request.chatId}, тема ${request.topic}.")
         SystemJournal.publish(Notice.TELEGRAM_BINDING_REQUEST)
         val name = request.title?.takeIf { it.isNotBlank() } ?: "Чат ${request.chatId}"
@@ -616,15 +614,15 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     preferencesManager.markTelegramChatAvailable(chatId)
                     if (startRequest) {
                         preferencesManager.showTelegramChatInDirectory(chatId)
-                        if (preferencesManager.isOrderTopic(false, chatId, target.threadId) &&
-                            preferencesManager.hasSupplyChat(false, chatId)
+                        if (preferencesManager.isOrderTopic(chatId, target.threadId) &&
+                            preferencesManager.hasSupplyChat(chatId)
                         ) {
                             reply(target, "Чат уже подключён. ${getString(R.string.chat_menu_hint)}")
                             return
                         }
                     }
-                    if (supplyRequest && !preferencesManager.hasOrderChat(false, chatId) &&
-                        !preferencesManager.hasSupplyChat(false, chatId)
+                    if (supplyRequest && !preferencesManager.hasOrderChat(chatId) &&
+                        !preferencesManager.hasSupplyChat(chatId)
                     ) {
                         reply(target, "Сначала отправьте СТАРТ и дождитесь подтверждения владельца.")
                         return
@@ -809,12 +807,12 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      */
     private fun createBotMenuKeyboard(chatId: String, threadId: Int): InlineKeyboardMarkup {
         val keyboardRows = mutableListOf<InlineKeyboardRow>()
-        if (preferencesManager.isOrderTopic(false, chatId, threadId)) {
+        if (preferencesManager.isOrderTopic(chatId, threadId)) {
             keyboardRows.add(InlineKeyboardRow(
                 InlineKeyboardButton.builder().text("🔍 Проверить заказы").callbackData("cmd_check").build()
             ))
         }
-        if (preferencesManager.isSupplyTopic(false, chatId, threadId)) {
+        if (preferencesManager.isSupplyTopic(chatId, threadId)) {
             keyboardRows.add(InlineKeyboardRow(
                 InlineKeyboardButton.builder().text("📦 Сформировать поставку").callbackData("cmd_supply").build(),
                 InlineKeyboardButton.builder().text("🚚 Передать в доставку").callbackData("cmd_deliver").build()
@@ -1096,14 +1094,14 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         if (target != null && !isSupplyTopic(target)) return@withLock
         Log.d(TAG, "========== sendToDeliveryAndGetQRCodes: supplyId=$supplyIdParam ==========")
         var incomplete = false
-        val broadcast = ChatBroadcast(preferencesManager)
+        val supplyChats = ChatBroadcast(preferencesManager).telegramSupplies
         fun notifyFailure(message: String, notice: Notice) {
             incomplete = true
             commandFailure(message, target, notice)
         }
 
         try {
-            if (broadcast.telegramSupplies.isEmpty() && broadcast.maxSupplies.isEmpty()) {
+            if (supplyChats.isEmpty()) {
                 notifyFailure("Чаты для документов поставки не настроены.", Notice.DOCUMENT_CHAT_MISSING)
                 return@withLock
             }
@@ -1124,10 +1122,8 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
             preferencesManager.setPreparedSupply(targetSupplyId, null)
             var uploadFailed = false
-            suspend fun sendSupplyFile(file: File, caption: String) {
-                val telegramSent = broadcast.telegramSupplies.isEmpty() || sendSupplyDocumentToAllChats(file, caption)
-                val maxSent = broadcast.sendMaxSupplyDocument(file, caption)
-                if (!telegramSent || !maxSent) uploadFailed = true
+            fun sendSupplyFile(file: File, caption: String) {
+                if (!sendSupplyDocumentToAllChats(file, caption)) uploadFailed = true
             }
 
             val requestedBoxes = cargoCount ?: preferencesManager.getNumberCargoSpaces()
@@ -1235,7 +1231,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
             if (!incomplete && isCurrentWbRouting()) {
                 val currentContents = delivery.getSupplyContents(targetSupplyId)
                 val currentChats = preferencesManager.getSupplyChatIds().associateWith(preferencesManager::getSupplyThreadId)
-                if (contents != currentContents || currentChats != broadcast.telegramSupplies) {
+                if (contents != currentContents || currentChats != supplyChats) {
                     notifyFailure("Состав поставки или чаты изменились. Сформируйте поставку повторно.", Notice.SUPPLY_DOCUMENTS_REQUIRED)
                 } else if (isCurrentWbRouting()) {
                     preferencesManager.setPreparedSupply(targetSupplyId, contents.fingerprint())
@@ -1305,15 +1301,14 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         return false
     }
 
-    private suspend fun sendBotStatusToBoundChats(message: String) {
+    private fun sendBotStatusToBoundChats(message: String) {
         val broadcast = ChatBroadcast(preferencesManager)
         val destinations = (broadcast.telegramOrders.toList() + broadcast.telegramSupplies.toList()).toSet()
         var telegramSent = true
         for ((chatId, threadId) in destinations) {
             if (!sendMessage(chatId, message, threadId)) telegramSent = false
         }
-        val maxSent = broadcast.sendMaxBotStatus(message)
-        if (!telegramSent || !maxSent) {
+        if (!telegramSent) {
             reportError("Статус «$message» дошёл не до всех привязанных чатов и тем.", Notice.STATUS_NOT_SENT)
         }
     }

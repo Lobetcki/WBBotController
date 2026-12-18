@@ -12,7 +12,6 @@ import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -41,7 +40,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
             return@withContext null
         }
 
-        val urlStr = prefs.getWbIdOrdersInSupplyUrl().replace("{supplyId}", supplyId).replace("%s", supplyId)
+        val urlStr = PreferencesManager.wbSupplyOrderIdsUrl(supplyId)
         val request = Request.Builder()
             .url(urlStr)
             .addHeader("Authorization", "Bearer $token")
@@ -88,15 +87,15 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         var nextCursor: String? = "0"
 
         do {
-            val url = prefs.getWBOrdersDetailsUrl().toHttpUrlOrNull()
-                ?.newBuilder()
-                ?.addQueryParameter("limit", prefs.getLimitForSelectionList().toString())
-                ?.addQueryParameter("next", nextCursor)
-                ?.apply {
+            val url = PreferencesManager.wbOrdersUrl
+                .newBuilder()
+                .addQueryParameter("limit", prefs.getLimitForSelectionList().toString())
+                .addQueryParameter("next", nextCursor)
+                .apply {
                     dateFrom?.let { addQueryParameter("dateFrom", it.toString()) }
                     dateTo?.let { addQueryParameter("dateTo", it.toString()) }
                 }
-                ?.build() ?: return@withContext null
+                .build()
 
             val request = Request.Builder()
                 .url(url)
@@ -152,12 +151,12 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         }
 
         val type = prefs.getTypeFileQRCodes()
-        val url = prefs.getWbStickersUrl().toHttpUrlOrNull()
-            ?.newBuilder()
-            ?.addQueryParameter("type", type)
-            ?.addQueryParameter("width", "40")
-            ?.addQueryParameter("height", "30")
-            ?.build() ?: return@withContext emptyList()
+        val url = PreferencesManager.wbOrderStickersUrl
+            .newBuilder()
+            .addQueryParameter("type", type)
+            .addQueryParameter("width", "40")
+            .addQueryParameter("height", "30")
+            .build()
 
         val jsonBody = gson.toJson(mapOf("orders" to orderIds))
         val body = jsonBody.toRequestBody(mediaType)
@@ -284,11 +283,10 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         if (type !in setOf("svg", "zplv", "zplh", "png")) {
             return@withContext QrResult(emptyList(), "Неподдерживаемый формат QR-стикера: $type")
         }
-        val rawUrl = prefs.getWBQRCodeSuppliesUrl().replace("{supplyId}", supplyId).replace("%s", supplyId)
-        val url = rawUrl.toHttpUrlOrNull()
-            ?.newBuilder()
-            ?.addQueryParameter("type", type)
-            ?.build() ?: return@withContext QrResult(emptyList(), "Неверный URL генерации QR-кодов")
+        val url = PreferencesManager.wbSupplyBoxStickersUrl(supplyId)
+            .newBuilder()
+            .addQueryParameter("type", type)
+            .build()
 
         val jsonBody = gson.toJson(mapOf("trbxIds" to trbxIds))
         val body = jsonBody.toRequestBody(mediaType)
@@ -358,7 +356,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
      */
     suspend fun getTrbxIdsForSupply(supplyId: String): List<String>? = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
-        val url = prefs.getWBListBoxIDsUrl().replace("{supplyId}", supplyId).replace("%s", supplyId)
+        val url = PreferencesManager.wbSupplyBoxesUrl(supplyId)
 
         val request = Request.Builder()
             .url(url)
@@ -409,7 +407,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
 
         val jsonBody = gson.toJson(mapOf("amount" to numberCargoSpaces))
         val body = jsonBody.toRequestBody(mediaType)
-        val url = prefs.getWbAddNumberCargoSpacesUrl().replace("{supplyId}", supplyId).replace("%s", supplyId)
+        val url = PreferencesManager.wbSupplyBoxesUrl(supplyId)
 
         val request = Request.Builder()
             .url(url)
@@ -524,7 +522,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         if (routingGeneration != prefs.getWbRoutingGeneration()) {
             return@withContext DeliveryResult(false, "Кабинет Wildberries изменился. Передача отменена.")
         }
-        val url = "${prefs.getWbSuppliesUrl()}/$supplyId/deliver"
+        val url = PreferencesManager.wbDeliverSupplyUrl(supplyId)
         val jsonBody = gson.toJson(mapOf("cargoSpacesCount" to actualTrbxCount))
         val body = jsonBody.toRequestBody(mediaType)
 

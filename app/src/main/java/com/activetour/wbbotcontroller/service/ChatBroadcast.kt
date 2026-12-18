@@ -12,31 +12,15 @@ import org.telegram.telegrambots.meta.api.methods.send.SendDocument
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage
 import org.telegram.telegrambots.meta.api.objects.InputFile
 
-/** Sends shared order and supply updates to configured chats across messengers. */
+/** Снимок привязок заказов и поставок Telegram. */
 internal class ChatBroadcast(private val prefs: PreferencesManager) {
     private val telegramToken = prefs.getBotToken()
-    private val maxToken = prefs.getMaxBotToken()
     private val telegram by lazy { OkHttpTelegramClient(telegramToken) }
-    private val max by lazy { MaxBotClient(maxToken) }
 
     private val wbRoutingGeneration = prefs.getWbRoutingGeneration()
 
     val telegramOrders = prefs.getOrdersChatIds().associateWith(prefs::getOrdersThreadId)
     val telegramSupplies = prefs.getSupplyChatIds().associateWith(prefs::getSupplyThreadId)
-    val maxOrders = if (MaxBotClient.AVAILABLE) prefs.getMaxOrdersChats() else emptyMap()
-    val maxSupplies = if (MaxBotClient.AVAILABLE) prefs.getMaxSupplyChats() else emptyMap()
-
-    suspend fun sendMaxBotStatus(text: String): Boolean =
-        sendToAll((maxOrders.toList() + maxSupplies.toList()).toSet(), "MAX", maxToken) { chat, topic ->
-            max.sendMessage(chat, text, topic)
-        }
-
-    suspend fun sendMaxOrders(text: String): Boolean =
-        sendToAll(maxOrders.toList(), "MAX", maxToken) { chat, topic -> max.sendMessage(chat, text, topic) }
-
-    suspend fun sendMaxSupplyDocument(file: File, caption: String): Boolean =
-        sendToAll(maxSupplies.toList(), "MAX", maxToken) { chat, topic -> max.sendDocument(chat, file, caption, topic) }
-
     suspend fun sendTelegramOrders(text: String): Boolean = sendTelegramText(telegramOrders, text)
 
     private suspend fun sendTelegramText(destinations: Map<String, Int>, text: String): Boolean = withContext(Dispatchers.IO) {

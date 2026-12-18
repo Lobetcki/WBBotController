@@ -141,7 +141,6 @@ fun TelegramSettingsScreen(
         Toast.makeText(context, "Настройки Telegram сохранены", Toast.LENGTH_SHORT).show()
 
         CoroutineScope(Dispatchers.Main).launch {
-            delay(2000)
             saveSuccess = false
         }
         if (exitAfterSave && !tokenChanged) onBack()
@@ -246,7 +245,7 @@ fun TelegramSettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            ChatBindingsSettings(preferencesManager, isMax = false)
+            ChatBindingsSettings(preferencesManager)
 
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider()

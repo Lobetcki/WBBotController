@@ -26,7 +26,7 @@ class WbSupplyChecker(private val context: Context) {
 
     suspend fun getLastActiveSupply(failOnError: Boolean = false): String? = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
-        val url = prefs.getWbSuppliesUrl()
+        val url = PreferencesManager.wbSuppliesUrl
         if (token.isBlank()) {
             Log.e(TAG, "❌ WB API токен не настроен!")
             if (failOnError) throw IOException("Токен Wildberries не настроен.")
@@ -113,7 +113,7 @@ class WbSupplyChecker(private val context: Context) {
 
     internal suspend fun getActiveSupplyRecords(failOnError: Boolean): List<ActiveSupply> = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
-        val url = prefs.getWbSuppliesUrl()
+        val url = PreferencesManager.wbSuppliesUrl
         if (token.isBlank()) {
             if (failOnError) throw IOException("Токен Wildberries не настроен.")
             return@withContext emptyList()
@@ -175,7 +175,7 @@ class WbSupplyChecker(private val context: Context) {
 
     suspend fun createSupply(supplyName: String): String? = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
-        val url = prefs.getWbSuppliesUrl()
+        val url = PreferencesManager.wbSuppliesUrl
 
         if (token.isBlank()) {
             Log.e(TAG, "❌ WB API токен не настроен!")
@@ -217,7 +217,7 @@ class WbSupplyChecker(private val context: Context) {
         }
 
         val token = prefs.getWbApiToken()
-        val url = prefs.getWbAddOrdersUrl().replace("{supplyId}", supplyId).replace("%s", supplyId)
+        val url = PreferencesManager.wbSupplyOrdersUrl(supplyId)
 
         if (token.isBlank()) {
             Log.e(TAG, "❌ WB API токен не настроен!")
@@ -251,7 +251,7 @@ class WbSupplyChecker(private val context: Context) {
 
     suspend fun getCountOrdersInSupply(supplyId: String): Int = withContext(Dispatchers.IO) {
 
-        val url = prefs.getWbIdOrdersInSupplyUrl().replace("{supplyId}", supplyId).replace("%s", supplyId)
+        val url = PreferencesManager.wbSupplyOrderIdsUrl(supplyId)
 
         val token = prefs.getWbApiToken()
         if (token.isBlank()) {

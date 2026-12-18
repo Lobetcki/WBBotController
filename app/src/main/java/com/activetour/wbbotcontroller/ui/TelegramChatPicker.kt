@@ -56,12 +56,12 @@ internal fun TelegramChatPicker(
             try {
                 var added = 0
                 for (id in chatIds) {
-                    if (prefs.hasOrderChat(false, id) || prefs.hasSupplyChat(false, id)) continue
+                    if (prefs.hasOrderChat(id) || prefs.hasSupplyChat(id)) continue
                     if (lookup.verify(id) && prefs.getBotToken() == token &&
                         prefs.registerTelegramChat(id, 0)
                     ) {
-                        prefs.getChatBindingRequests(false).filter { it.chatId == id }
-                            .forEach { prefs.dismissChatBindingRequest(false, it) }
+                        prefs.getChatBindingRequests().filter { it.chatId == id }
+                            .forEach { prefs.dismissChatBindingRequest(it) }
                         TelegramChatNotices.send(prefs, id, setOf(0), "Чат подключён. Чтобы открыть меню бота, напишите МЕНЮ.")
                         added++
                     }
@@ -84,7 +84,7 @@ internal fun TelegramChatPicker(
             onDismissRequest = { chatToRemove = null },
             title = { Text("Удалить чат из списка?") },
             text = {
-                val name = prefs.getChatTitle(false, removingId) ?: "Чат"
+                val name = prefs.getChatTitle(removingId) ?: "Чат"
                 Text(
                     "$name (ID $removingId) исчезнет из списка доступных чатов. " +
                         "Чтобы вернуть его в список, найдите чат по ID."
@@ -94,8 +94,8 @@ internal fun TelegramChatPicker(
                 TextButton(onClick = {
                     val topics = prefs.getTelegramChatNoticeTopics(removingId)
                     prefs.hideTelegramChatFromDirectory(removingId)
-                    prefs.getChatBindingRequests(false).filter { it.chatId == removingId }
-                        .forEach { prefs.dismissChatBindingRequest(false, it) }
+                    prefs.getChatBindingRequests().filter { it.chatId == removingId }
+                        .forEach { prefs.dismissChatBindingRequest(it) }
                     TelegramChatNotices.send(prefs, removingId, topics, "Чат удалён из списка в приложении.")
                     selected = selected - removingId
                     chatToRemove = null
@@ -130,7 +130,7 @@ internal fun TelegramChatPicker(
                             enabled = !busy,
                             onCheckedChange = { checked -> selected = if (checked) selected + id else selected - id }
                         )
-                        Text("${prefs.getChatTitle(false, id) ?: "Чат"} · $id",
+                        Text("${prefs.getChatTitle(id) ?: "Чат"} · $id",
                             modifier = Modifier.weight(1f))
                         TextButton(enabled = !busy, onClick = { chatToRemove = id }) {
                             Text("Удалить")
@@ -156,7 +156,7 @@ internal fun TelegramChatPicker(
                         try {
                             result = when {
                                 prefs.isTelegramChatBlocked(id) -> "Сначала разблокируйте чат."
-                                prefs.hasOrderChat(false, id) || prefs.hasSupplyChat(false, id) ->
+                                prefs.hasOrderChat(id) || prefs.hasSupplyChat(id) ->
                                     "Этот чат уже привязан."
                                 lookup.verify(id) -> {
                                     prefs.showTelegramChatInDirectory(id)
@@ -173,7 +173,7 @@ internal fun TelegramChatPicker(
                 if (unavailable.isNotEmpty()) {
                     Text("Недоступные чаты")
                     Text("Чтобы восстановить доступ, снова добавьте бота в группу.")
-                    for (id in unavailable) Text("${prefs.getChatTitle(false, id) ?: "Чат"} · $id")
+                    for (id in unavailable) Text("${prefs.getChatTitle(id) ?: "Чат"} · $id")
                 }
                 BlockedTelegramChats(prefs, blocked, enabled = !busy)
                 if (busy) Text("Проверяем доступ бота…")

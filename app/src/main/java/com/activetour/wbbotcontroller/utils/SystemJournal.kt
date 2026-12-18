@@ -168,7 +168,7 @@ object SystemJournal {
         private val prefs = PreferencesManager(context)
 
         fun redact(message: String): String {
-            return sequenceOf(prefs.getBotToken(), prefs.getWbApiToken(), prefs.getMaxBotToken())
+            return sequenceOf(prefs.getBotToken(), prefs.getWbApiToken())
                 .filter { it.isNotEmpty() }
                 .sortedByDescending { it.length }
                 .fold(message) { text, token -> text.replace(token, "[скрыто]") }

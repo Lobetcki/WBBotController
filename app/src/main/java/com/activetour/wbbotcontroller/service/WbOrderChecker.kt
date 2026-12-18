@@ -24,7 +24,7 @@ class WbOrderChecker(private val context: Context) {
 
     suspend fun getNewOrders(): List<WBOrder> = withContext(Dispatchers.IO) {
         val token = prefs.getWbApiToken()
-        val url = prefs.getWbOrdersUrl()
+        val url = PreferencesManager.wbNewOrdersUrl
 
         if (token.isBlank()) {
             throw IOException("Токен Wildberries не настроен.")

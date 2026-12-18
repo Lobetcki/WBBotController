@@ -1,6 +1,5 @@
 package com.activetour.wbbotcontroller
 
-import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -98,7 +97,6 @@ fun WbSettingsScreen(
     var isModified by remember { mutableStateOf(false) }
     var showUnsavedDialog by remember { mutableStateOf(false) }
     var showTokenInfoDialog by remember { mutableStateOf(false) }
-    var showResetDialog by remember { mutableStateOf(false) }
     var saveSuccess by remember { mutableStateOf(false) }
 
     fun saveAllSettings() {
@@ -212,20 +210,6 @@ fun WbSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 supportingText = { Text("Ключ доступа к заказам и поставкам") }
             )
-//
-//            Spacer(modifier = Modifier.height(16.dp))
-//
-//            Button(
-//                onClick = {
-//                    val intent = Intent(context, UrlSettingsActivity::class.java)
-//                    context.startActivity(intent)
-//                },
-//                modifier = Modifier.fillMaxWidth(),
-//                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-//            ) {
-//                Text("🔗 Настройка URL адресов API WB")
-//            }
-
             Spacer(modifier = Modifier.height(24.dp))
             HorizontalDivider()
 
@@ -238,15 +222,6 @@ fun WbSettingsScreen(
                 Text("Сохранить настройки Wildberries")
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedButton(
-                onClick = { showResetDialog = true },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            ) {
-                Text("🔄 Сбросить URL адреса WB к умолчаниям")
-            }
         }
     }
 
@@ -309,30 +284,6 @@ fun WbSettingsScreen(
                     }
                 ) {
                     Text("Выйти без сохранения", color = MaterialTheme.colorScheme.error)
-                }
-            }
-        )
-    }
-
-    if (showResetDialog) {
-        AlertDialog(
-            onDismissRequest = { showResetDialog = false },
-            title = { Text("Сброс URL адресов WB") },
-            text = { Text("Сбросить все URL адреса WB API к стандартным значениям по умолчанию?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        preferencesManager.resetUrlsToDefaults()
-                        showResetDialog = false
-                        Toast.makeText(context, "URL адреса WB сброшены", Toast.LENGTH_SHORT).show()
-                    }
-                ) {
-                    Text("Сбросить", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
-                    Text("Отмена")
                 }
             }
         )

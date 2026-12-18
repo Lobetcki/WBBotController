@@ -45,17 +45,7 @@
             android:theme="@style/Theme.WBBotController" />
 
         <activity
-            android:name=".UrlSettingsActivity"
-            android:parentActivityName=".SettingsActivity"
-            android:theme="@style/Theme.WBBotController" />
-
-        <activity
             android:name=".TelegramSettingsActivity"
-            android:parentActivityName=".SettingsActivity"
-            android:theme="@style/Theme.WBBotController" />
-
-        <activity
-            android:name=".MaxSettingsActivity"
             android:parentActivityName=".SettingsActivity"
             android:theme="@style/Theme.WBBotController" />
 
@@ -64,13 +54,6 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".service.MaxBotService"
-            android:enabled="false"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
 
     </application>
 

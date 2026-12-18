@@ -50,7 +50,7 @@ internal fun TelegramBindingDialog(lifecycle: Lifecycle) {
         }
         lifecycle.addObserver(observer)
         val unregister = prefs.observeChatBindings {
-            requests = prefs.getChatBindingRequests(false, includeDeferred = false)
+            requests = prefs.getChatBindingRequests(includeDeferred = false)
         }
         onDispose {
             unregister()
@@ -112,7 +112,7 @@ internal fun PendingTelegramRequestsButton(prefs: PreferencesManager) {
     var selected by remember { mutableStateOf<PreferencesManager.ChatBindingRequest?>(null) }
 
     DisposableEffect(prefs) {
-        val unregister = prefs.observeChatBindings { requests = prefs.getChatBindingRequests(false) }
+        val unregister = prefs.observeChatBindings { requests = prefs.getChatBindingRequests() }
         onDispose { unregister() }
     }
 
@@ -139,7 +139,7 @@ internal fun PendingTelegramRequestsButton(prefs: PreferencesManager) {
                 if (requests.isEmpty()) Text("Нет запросов, ожидающих решения.")
                 for (pending in requests) {
                     val name = pending.title?.takeIf { it.isNotBlank() }
-                        ?: prefs.getChatTitle(false, pending.chatId) ?: "Чат"
+                        ?: prefs.getChatTitle(pending.chatId) ?: "Чат"
                     val topic = if (pending.topic > 0) "тема ${pending.topic}" else "основной чат"
                     TextButton(onClick = { selected = pending }, modifier = Modifier.fillMaxWidth()) {
                         Column {
@@ -156,7 +156,7 @@ internal fun PendingTelegramRequestsButton(prefs: PreferencesManager) {
 }
 
 private fun chatName(prefs: PreferencesManager, pending: PreferencesManager.ChatBindingRequest): String =
-    pending.title?.takeIf { it.isNotBlank() } ?: prefs.getChatTitle(false, pending.chatId) ?: "Чат"
+    pending.title?.takeIf { it.isNotBlank() } ?: prefs.getChatTitle(pending.chatId) ?: "Чат"
 
 private fun requestDescription(prefs: PreferencesManager, pending: PreferencesManager.ChatBindingRequest): String {
     val topic = if (pending.topic > 0) "тема ${pending.topic}" else "основной чат"
@@ -177,12 +177,12 @@ private fun decideTelegramRequest(
     approve: Boolean
 ): Boolean {
     if (approve) {
-        if (!prefs.approveChatBindingRequest(false, pending)) {
+        if (!prefs.approveChatBindingRequest(pending)) {
             SystemJournal.publish(UserJournalMessage.BINDING_SAVE_FAILED)
             return false
         }
     } else {
-        prefs.dismissChatBindingRequest(false, pending)
+        prefs.dismissChatBindingRequest(pending)
     }
     val topic = if (pending.topic > 0) "тема ${pending.topic}" else "основной чат"
     val data = if (pending.supplyOnly) "документы поставок" else "заказы и документы поставок"
@@ -204,7 +204,7 @@ internal fun TelegramBlockChatDialog(
     chatId: String,
     onClose: () -> Unit
 ) {
-    val name = prefs.getChatTitle(false, chatId) ?: "Чат"
+    val name = prefs.getChatTitle(chatId) ?: "Чат"
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Заблокировать чат?") },
@@ -234,7 +234,7 @@ internal fun BlockedTelegramChats(prefs: PreferencesManager, blocked: List<Strin
     if (blocked.isEmpty()) return
     Text("Заблокированные чаты", style = MaterialTheme.typography.titleSmall)
     for (id in blocked) {
-        Text("${prefs.getChatTitle(false, id) ?: "Чат"} · $id")
+        Text("${prefs.getChatTitle(id) ?: "Чат"} · $id")
         TextButton(enabled = enabled, onClick = {
             prefs.unblockTelegramChat(id)
             TelegramChatNotices.send(prefs, id, setOf(0), "Чат разблокирован. Для подключения отправьте СТАРТ.")
