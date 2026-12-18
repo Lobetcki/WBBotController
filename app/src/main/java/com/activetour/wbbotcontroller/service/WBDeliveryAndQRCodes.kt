@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
@@ -27,7 +26,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         private const val TAG = "WBDeliveryAndQRCodes"
     }
 
-    private val client = OkHttpClient()
+    private val client = WbHttp.client
     private val gson = Gson()
     private val prefs = PreferencesManager(context)
     private val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -376,7 +375,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
                 val trbxArray = jsonObject.getAsJsonArray("trbxes")
                     ?: jsonObject.getAsJsonArray("trbxs")
                     ?: run {
-                        Log.e(TAG, "❌ В ответе GET /trbx отсутствует поле trbxes/trbxs: $bodyString")
+                        Log.e(TAG, "❌ В ответе GET /trbx отсутствует поле trbxes/trbxs")
                         return@withContext null
                     }
                 trbxArray.mapNotNull { element ->
@@ -516,7 +515,7 @@ class WBDeliveryAndQRCodes(private val context: Context) {
         return@withContext try {
             val response = client.newCall(request).execute()
             val bodyString = response.body?.string().orEmpty()
-            Log.i(TAG, "📦 Ответ WB на deliver [supplyId=$supplyId, cargoSpacesCount=$actualTrbxCount]: код=${response.code}, тело=$bodyString")
+            Log.i(TAG, "📦 Ответ WB на deliver [supplyId=$supplyId, cargoSpacesCount=$actualTrbxCount]: код=${response.code}")
             if (response.isSuccessful && (response.code == 200 || response.code == 204)) {
                 DeliveryResult(true, null)
             } else {

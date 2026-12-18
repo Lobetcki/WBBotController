@@ -9,7 +9,6 @@ import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 
@@ -19,7 +18,7 @@ class WbOrderChecker(private val context: Context) {
         private const val TAG = "WbOrderChecker"
     }
 
-    private val client = OkHttpClient()
+    private val client = WbHttp.client
     private val gson = Gson()
     private val prefs = PreferencesManager(context)
 
@@ -81,7 +80,6 @@ class WbOrderChecker(private val context: Context) {
             return orders
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка парсинга JSON: ${e.message}")
-            Log.d(TAG, "Ответ сервера: $responseBody")
             throw IOException("Не удалось прочитать список заказов Wildberries.", e)
         }
     }

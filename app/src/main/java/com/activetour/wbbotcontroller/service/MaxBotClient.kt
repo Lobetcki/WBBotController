@@ -17,13 +17,18 @@ import java.util.concurrent.TimeUnit
 
 data class MaxButton(val text: String, val payload: String)
 
-class MaxBotClient(private val botToken: String, private val baseUrl: String = "https://api.max-messenger.ru/v1") {
+class MaxBotClient(private val botToken: String) {
+    private val baseUrl = "https://platform-api2.max.ru"
 
     companion object {
+        // Старый протокол MAX отключён до перехода на актуальные методы API.
+        internal const val AVAILABLE = false
         private const val TAG = "MaxBotClient"
     }
 
     private val client = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -41,7 +46,7 @@ class MaxBotClient(private val botToken: String, private val baseUrl: String = "
         threadId: Int = 0,
         buttons: List<List<MaxButton>>? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        if (botToken.isBlank() || chatId.isBlank() || text.isBlank()) return@withContext false
+        if (!AVAILABLE || botToken.isBlank() || chatId.isBlank() || text.isBlank()) return@withContext false
 
         val payloadMap = mutableMapOf<String, Any>(
             "chat_id" to chatId,
@@ -77,12 +82,12 @@ class MaxBotClient(private val botToken: String, private val baseUrl: String = "
 
         return@withContext try {
             val response = client.newCall(request).execute()
-            val responseBody = response.body?.string().orEmpty()
+            response.close()
             if (response.isSuccessful) {
                 SystemJournal.recordOutgoing("MAX", chatId, threadId, text)
                 true
             } else {
-                Log.e(TAG, "❌ Ошибка отправки в MAX API. Код: ${response.code}, Ответ: $responseBody")
+                Log.e(TAG, "❌ Ошибка отправки в MAX API. Код: ${response.code}")
                 false
             }
         } catch (e: Exception) {
@@ -100,7 +105,7 @@ class MaxBotClient(private val botToken: String, private val baseUrl: String = "
         caption: String = "",
         threadId: Int = 0
     ): Boolean = withContext(Dispatchers.IO) {
-        if (botToken.isBlank() || chatId.isBlank() || !file.exists()) return@withContext false
+        if (!AVAILABLE || botToken.isBlank() || chatId.isBlank() || !file.exists()) return@withContext false
 
         val builder = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("chat_id", chatId)
@@ -124,12 +129,12 @@ class MaxBotClient(private val botToken: String, private val baseUrl: String = "
 
         return@withContext try {
             val response = client.newCall(request).execute()
-            val responseBody = response.body?.string().orEmpty()
+            response.close()
             if (response.isSuccessful) {
                 SystemJournal.recordOutgoing("MAX", chatId, threadId, caption, file.name)
                 true
             } else {
-                Log.e(TAG, "❌ Ошибка отправки файла в MAX. Код: ${response.code}, Ответ: $responseBody")
+                Log.e(TAG, "❌ Ошибка отправки файла в MAX. Код: ${response.code}")
                 false
             }
         } catch (e: Exception) {
@@ -142,7 +147,7 @@ class MaxBotClient(private val botToken: String, private val baseUrl: String = "
      * Запрос длинных опросов (Long Polling) обновлений от MAX Мессенджера
      */
     suspend fun getUpdates(offset: Long = 0): String? = withContext(Dispatchers.IO) {
-        if (botToken.isBlank()) return@withContext null
+        if (!AVAILABLE || botToken.isBlank()) return@withContext null
 
         val url = "$baseUrl/updates?offset=$offset&limit=50&timeout=25"
         val request = Request.Builder()

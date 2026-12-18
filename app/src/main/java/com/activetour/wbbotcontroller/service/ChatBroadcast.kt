@@ -19,10 +19,12 @@ internal class ChatBroadcast(private val prefs: PreferencesManager) {
     private val telegram by lazy { OkHttpTelegramClient(telegramToken) }
     private val max by lazy { MaxBotClient(maxToken) }
 
+    private val wbRoutingGeneration = prefs.getWbRoutingGeneration()
+
     val telegramOrders = prefs.getOrdersChatIds().associateWith(prefs::getOrdersThreadId)
     val telegramSupplies = prefs.getSupplyChatIds().associateWith(prefs::getSupplyThreadId)
-    val maxOrders = prefs.getMaxOrdersChats()
-    val maxSupplies = prefs.getMaxSupplyChats()
+    val maxOrders = if (MaxBotClient.AVAILABLE) prefs.getMaxOrdersChats() else emptyMap()
+    val maxSupplies = if (MaxBotClient.AVAILABLE) prefs.getMaxSupplyChats() else emptyMap()
 
     suspend fun sendMaxBotStatus(text: String): Boolean =
         sendToAll((maxOrders.toList() + maxSupplies.toList()).toSet(), "MAX", maxToken) { chat, topic ->
@@ -75,6 +77,7 @@ internal class ChatBroadcast(private val prefs: PreferencesManager) {
 
         var allSent = true
         for ((chat, topic) in destinations) {
+            if (wbRoutingGeneration != prefs.getWbRoutingGeneration()) return false
             val sent = try {
                 send(chat, topic)
             } catch (e: CancellationException) {

@@ -38,6 +38,7 @@ import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery
 import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands
+import org.telegram.telegrambots.meta.api.methods.groupadministration.GetChatMember
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage
@@ -76,19 +77,28 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         private const val PERIODIC_WORK_NAME = "telegram_bot_periodic_check"
     }
 
+    private var wbRoutingGeneration = 0L
     private var startupRequested = false
     private var stopObservingToken: (() -> Unit)? = null
+    private var stopObservingWbRouting: (() -> Unit)? = null
 
     override fun onCreate() {
         super.onCreate()
         preferencesManager = PreferencesManager(this)
+        wbRoutingGeneration = preferencesManager.getWbRoutingGeneration()
         stopObservingToken = preferencesManager.observeTelegramTokenChanges {
             preferencesManager.setBotEnabled(false)
             stopSelf()
             Log.i(TAG, "Токен Telegram изменён. Нажмите «Включить бот», чтобы подключить нового бота.")
             SystemJournal.publish(Notice.TELEGRAM_TOKEN_CHANGED)
         }
+        stopObservingWbRouting = preferencesManager.observeWbRoutingChanges {
+            stopSelf()
+        }
     }
+
+    private fun isCurrentWbRouting(): Boolean =
+        wbRoutingGeneration == preferencesManager.getWbRoutingGeneration()
 
     private data class ReplyTarget(val chatId: String, val threadId: Int)
 
@@ -437,6 +447,10 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      */
     override fun consume(update: Update) {
         if (activeTelegramToken != preferencesManager.getBotToken()) return
+        if (!isCurrentWbRouting()) {
+            stopSelf()
+            return
+        }
         update.myChatMember?.let { membership ->
             val chat = membership.chat
             val chatId = chat.id.toString()
@@ -506,7 +520,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                     val sId = callbackData.removePrefix("cmd_deliver_supply_")
                     val targetThread = target.threadId
                     launchCommand(target, "Не удалось передать поставку в доставку. Проверьте её статус перед повтором.", Notice.DELIVERY_FAILED) {
-                        deliverActiveSupply(chatId, targetThread, sId)
+                        deliverActiveSupply(chatId, targetThread, callbackQuery.from?.id, sId)
                     }
                     return
                 }
@@ -530,7 +544,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                             if (activeSupplies.isEmpty()) {
                                 commandFailure("Нет активной поставки для передачи в доставку.", target, Notice.SUPPLY_NOT_FOUND)
                             } else if (activeSupplies.size == 1) {
-                                deliverActiveSupply(chatId, targetThread, activeSupplies.first())
+                                deliverActiveSupply(chatId, targetThread, callbackQuery.from?.id, activeSupplies.first())
                             } else {
                                 sendMessage(
                                     chatId,
@@ -688,15 +702,17 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
                         requestSupplySelection(target)
                     }
 
-                    text.contains("Передать в доставку", ignoreCase = true)
-                            || text.contains("доставка", ignoreCase = true)
+                    text.equals("Передать в доставку", ignoreCase = true)
+                            || text.equals("доставка", ignoreCase = true)
 //                            || text.contains("Жиган закрыть поставку", ignoreCase = true)
 //                            || text.contains("Жиган доставку", ignoreCase = true)
                             || text.equals("/deliver", ignoreCase = true) -> {
 
                         val targetThread = target.threadId
                         launchCommand(target, "Не удалось передать поставку в доставку. Проверьте её статус перед повтором.", Notice.DELIVERY_FAILED) {
-                            deliverActiveSupply(chatId, targetThread)
+                            val message = update.message
+                            val senderId: Long? = if (message.senderChat == null) message.from?.id else null
+                            deliverActiveSupply(chatId, targetThread, senderId)
                         }
                     }
 
@@ -871,10 +887,30 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         }
     }
 
-    private suspend fun deliverActiveSupply(chatId: String, threadId: Int, supplyIdParam: String? = null) {
-        val supplyChecker = WbSupplyChecker(applicationContext)
+    private fun canDeliverFromTelegram(chatId: String, senderId: Long?): Boolean {
+        if (senderId == null) return false
+        if (chatId == senderId.toString()) return true
+        return try {
+            val member = telegramClient.execute(GetChatMember.builder().chatId(chatId).userId(senderId).build())
+            member.status == "creator" || member.status == "administrator"
+        } catch (_: TelegramApiException) {
+            false
+        }
+    }
+
+    private suspend fun deliverActiveSupply(
+        chatId: String,
+        threadId: Int,
+        senderId: Long?,
+        supplyIdParam: String? = null
+    ) {
         val target = ReplyTarget(chatId, threadId)
         if (!isSupplyTopic(target)) return
+        if (!canDeliverFromTelegram(chatId, senderId)) {
+            reply(target, "Передать поставку в доставку может администратор группы.")
+            return
+        }
+        val supplyChecker = WbSupplyChecker(applicationContext)
         val activeSupplies = supplyChecker.getActiveSupplies(failOnError = true)
 
         if (activeSupplies.isEmpty()) {
@@ -896,6 +932,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
 //        sendMessage(chatId, "🚚 Передаю поставку `$activeSupply` в статус 'В доставке' (коробок: $cargoSpaces)...", threadId)
         val delivery = WBDeliveryAndQRCodes(applicationContext)
+        if (!isCurrentWbRouting() || !isSupplyTopic(target)) return
         val result = delivery.sendToDeliveryWithDetails(activeSupply)
 
         if (result.success) {
@@ -933,7 +970,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         replyMarkup: ReplyKeyboard? = null,
         markdown: Boolean = true
     ): Boolean {
-        if (chatId.isBlank()) return false
+        if (chatId.isBlank() || !isCurrentWbRouting()) return false
         val botId = preferencesManager.getBotId()
         if (botId.isNotEmpty() && chatId == botId) return false
         if (!::telegramClient.isInitialized) {
@@ -1060,6 +1097,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
 
     override fun onDestroy() {
         stopObservingToken?.invoke()
+        stopObservingWbRouting?.invoke()
         super.onDestroy()
         running.value = false
         serviceScope.cancel()
@@ -1206,7 +1244,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
      * Отправление документа/файла во все привязанные чаты и темы Поставки
      */
     private fun sendSupplyDocumentToAllChats(document: File, caption: String = ""): Boolean {
-        if (!document.exists()) return false
+        if (!document.exists() || !isCurrentWbRouting()) return false
         if (!::telegramClient.isInitialized) {
             Log.w(TAG, "⚠️ sendSupplyDocumentToAllChats: telegramClient ещё не инициализирован")
             return false
@@ -1228,7 +1266,7 @@ class TelegramBotService : Service(), LongPollingSingleThreadUpdateConsumer {
         caption: String = "",
         overrideThreadId: Int? = null
     ): Boolean {
-        if (!document.exists()) return false
+        if (!document.exists() || !isCurrentWbRouting()) return false
         if (!::telegramClient.isInitialized) return false
         val botId = preferencesManager.getBotId()
         if (botId.isNotEmpty() && chatId == botId) return false

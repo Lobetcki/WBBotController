@@ -165,12 +165,10 @@ object SystemJournal {
     private class Storage(context: Context) : SQLiteOpenHelper(
         context, File(context.noBackupFilesDir, "system_messages.db").absolutePath, null, 2
     ) {
-        private val prefs = context.getSharedPreferences("bot_prefs", Context.MODE_PRIVATE)
+        private val prefs = PreferencesManager(context)
 
         fun redact(message: String): String {
-            return prefs.all.asSequence()
-                .filter { (key, value) -> key.contains("token", ignoreCase = true) && value is String }
-                .map { (_, value) -> (value as String).trim() }
+            return sequenceOf(prefs.getBotToken(), prefs.getWbApiToken(), prefs.getMaxBotToken())
                 .filter { it.isNotEmpty() }
                 .sortedByDescending { it.length }
                 .fold(message) { text, token -> text.replace(token, "[скрыто]") }

@@ -102,10 +102,13 @@ fun WbSettingsScreen(
     var saveSuccess by remember { mutableStateOf(false) }
 
     fun saveAllSettings() {
-        preferencesManager.setWbApiToken(wbApiToken)
+        val routesReset = preferencesManager.setWbApiToken(wbApiToken)
         isModified = false
         saveSuccess = true
-        Toast.makeText(context, "Настройки Wildberries сохранены", Toast.LENGTH_SHORT).show()
+        val message = if (routesReset) "Кабинет Wildberries изменился. Включите бота и подключите чаты заново."
+            else "Настройки Wildberries сохранены"
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        if (routesReset) com.activetour.wbbotcontroller.utils.SystemJournal.recordVisible(message)
 
         CoroutineScope(Dispatchers.Main).launch {
             delay(2000)

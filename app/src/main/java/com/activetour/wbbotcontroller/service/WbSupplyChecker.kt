@@ -8,7 +8,6 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
@@ -19,7 +18,7 @@ class WbSupplyChecker(private val context: Context) {
         private const val TAG = "WbSupplyChecker"
     }
 
-    private val client = OkHttpClient()
+    private val client = WbHttp.client
     private val gson = Gson()
     private val prefs = PreferencesManager(context)
 
@@ -273,7 +272,7 @@ class WbSupplyChecker(private val context: Context) {
             Log.d(TAG, "HTTP Status: ${response.code}")
 
             if (!response.isSuccessful) {
-                Log.e(TAG, "Ошибка WB API: ${response.code} - $responseBody")
+                Log.e(TAG, "Ошибка WB API: ${response.code}")
                 return@withContext 0
             }
 

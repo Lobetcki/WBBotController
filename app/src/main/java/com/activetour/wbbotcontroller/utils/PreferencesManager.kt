@@ -28,12 +28,15 @@ class PreferencesManager(context: Context) {
     // ==================== Настройки Telegram ====================
 
     /** Возвращает сохранённый токен бота Telegram. */
-    fun getBotToken(): String = prefs.getString("bot_token", "") ?: ""
+    fun getBotToken(): String = TokenStorage.read(prefs, "bot_token")
     /** Сохраняет токен Telegram и очищает ожидающие заявки при смене бота. */
     fun setBotToken(token: String) {
         val saved = token.trim()
-        val editor = prefs.edit().putString("bot_token", saved)
-        if (saved.substringBefore(':') != getBotToken().substringBefore(':')) {
+        val previous = getBotToken()
+        if (saved == previous) return
+        val editor = prefs.edit()
+        TokenStorage.write(editor, "bot_token", saved)
+        if (saved.substringBefore(':') != previous.substringBefore(':')) {
             prefs.all.keys.filter {
                 it.startsWith(requestPrefix(false)) || it.startsWith("deferred_${requestPrefix(false)}")
             }.forEach { editor.remove(it) }
@@ -44,7 +47,7 @@ class PreferencesManager(context: Context) {
     /** Подписывает на изменение токена Telegram и возвращает функцию отписки. */
     fun observeTelegramTokenChanges(onChange: () -> Unit): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "bot_token") onChange()
+            if (key == "encrypted_bot_token") onChange()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -609,9 +612,37 @@ class PreferencesManager(context: Context) {
     // ==================== Настройки API Wildberries ====================
 
     /** Возвращает сохранённый токен WB API. */
-    fun getWbApiToken(): String = prefs.getString("wb_api_token", "") ?: ""
+    fun getWbApiToken(): String = TokenStorage.read(prefs, "wb_api_token")
     /** Сохраняет токен WB API для авторизации запросов. */
-    fun setWbApiToken(token: String) = prefs.edit().putString("wb_api_token", token).apply()
+    fun setWbApiToken(token: String): Boolean {
+        val saved = token.trim()
+        val previous = getWbApiToken()
+        if (saved == previous) return false
+        val sellerId = wbSellerId(saved)
+        val sameSeller = sellerId != null && wbSellerId(previous) == sellerId
+        val editor = prefs.edit()
+        TokenStorage.write(editor, "wb_api_token", saved)
+        val routeKeys = setOf(
+            "all_chat_ids", "orders_chat_ids", "supply_chat_ids", "message_thread_id",
+            "message_thread_chat_id", "orders_thread_id", "supply_thread_id",
+            "max_orders_chats", "max_supply_chats", "max_orders_chat_id", "max_supply_chat_id",
+            "max_orders_thread_id", "max_supply_thread_id", "supply_number_index"
+        )
+        val routePrefixes = listOf(
+            "orders_thread_id_", "supply_thread_id_", "message_thread_id_", "paused_chat_role_",
+            requestPrefix(false), requestPrefix(true), "deferred_${requestPrefix(false)}",
+            "deferred_${requestPrefix(true)}", "supply_num_"
+        )
+        val routes = prefs.all.keys.filter { key ->
+            key in routeKeys || routePrefixes.any(key::startsWith)
+        }
+        if (!sameSeller) {
+            routes.forEach { editor.remove(it) }
+            editor.putLong("wb_routing_generation", getWbRoutingGeneration() + 1)
+        }
+        editor.apply()
+        return !sameSeller && routes.isNotEmpty()
+    }
 
     // ==================== Адреса WB API ====================
 
@@ -774,9 +805,13 @@ class PreferencesManager(context: Context) {
     // ==================== Настройки MAX ====================
 
     /** Возвращает сохранённый токен бота MAX. */
-    fun getMaxBotToken(): String = prefs.getString("max_bot_token", "") ?: ""
+    fun getMaxBotToken(): String = TokenStorage.read(prefs, "max_bot_token")
     /** Сохраняет токен бота MAX. */
-    fun setMaxBotToken(token: String) = prefs.edit().putString("max_bot_token", token).apply()
+    fun setMaxBotToken(token: String) {
+        val editor = prefs.edit()
+        TokenStorage.write(editor, "max_bot_token", token.trim())
+        editor.apply()
+    }
 
     /** Возвращает ID чата заказов из старых одиночных настроек MAX. */
     fun getMaxOrdersChatId(): String = prefs.getString("max_orders_chat_id", "") ?: ""
@@ -898,6 +933,18 @@ class PreferencesManager(context: Context) {
     fun setLastAppVersion(version: String) = prefs.edit().putString("last_app_version", version).apply()
 
     // ==================== Проверка и сброс настроек ====================
+
+    /** Возвращает поколение привязок кабинета WB для отсечения результатов старых запросов. */
+    fun getWbRoutingGeneration(): Long = prefs.getLong("wb_routing_generation", 0)
+
+    /** Подписывает сервис на смену кабинета WB. */
+    fun observeWbRoutingChanges(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "wb_routing_generation") onChange()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     /** Проверяет, заполнены ли токены Telegram и Wildberries. */
     fun isBotConfigured(): Boolean {
